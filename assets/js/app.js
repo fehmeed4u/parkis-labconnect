@@ -4,6 +4,7 @@ import { esc } from './logic.js';
 import { $, toast, modal, closeModal, icon } from './ui.js';
 import * as home from './views/home.js';
 import * as order from './views/order.js';
+import * as calendar from './views/calendar.js';
 import * as library from './views/library.js';
 import * as week from './views/week.js';
 import * as requests from './views/requests.js';
@@ -11,15 +12,15 @@ import * as prep from './views/prep.js';
 import * as inventory from './views/inventory.js';
 import * as admin from './views/admin.js';
 
-const ROUTES = { home, order, library, week, requests, prep, inventory, admin };
+const ROUTES = { home, calendar, order, library, week, requests, prep, inventory, admin };
 /** Pages each role may open. Anything else sends them to their own home page. */
 const ALLOWED = {
-  teacher: ['home', 'order', 'library', 'requests', 'inventory'],
+  teacher: ['home', 'calendar', 'order', 'library', 'requests', 'inventory'],
   technician: ['week', 'requests', 'prep', 'inventory', 'library', 'order'],
   admin: Object.keys(ROUTES)
 };
 const NAV = {
-  teacher: [['home', 'Home'], ['library', 'Practical library'], ['order', 'Order a practical'], ['requests', 'My requests'], ['inventory', 'Inventory', '(view)']],
+  teacher: [['home', 'Home'], ['calendar', 'My calendar'], ['library', 'Practical library'], ['order', 'Order a practical'], ['requests', 'My requests'], ['inventory', 'Inventory', '(view)']],
   technician: [['requests', 'Request queue'], ['week', 'Week board'], ['inventory', 'Inventory'], ['library', 'Practical library'], ['order', 'Order for a teacher']],
   admin: [['admin', 'Overview'], ['requests', 'Request queue'], ['week', 'Week board'], ['admin/people', 'People & roles'], ['admin/settings', 'Rules & lead times'], ['inventory', 'Inventory & hazards'], ['library', 'Practical library'], ['order', 'Order a practical'], ['admin/data', 'Import & export']]
 };

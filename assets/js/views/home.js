@@ -22,7 +22,7 @@ export async function render(el) {
   <div class="page">
     <header class="page-head">
       <div><div class="eyebrow">${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</div><h1 class="h1">Your practicals</h1></div>
-      <div class="row gap wrap"><a class="btn" href="#/library">Rebook from last year</a><a class="btn pri" href="#/order">Order a practical</a></div>
+      <div class="row gap wrap"><a class="btn" href="#/calendar">My calendar</a><a class="btn" href="#/library">Rebook from last year</a><a class="btn pri" href="#/order">Order a practical</a></div>
     </header>
     <section class="stats" aria-label="Request counts">
       ${counts.map(([l, n]) => `<div class="stat"><span>${l}</span><strong>${n}</strong></div>`).join('')}

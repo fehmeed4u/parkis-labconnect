@@ -671,3 +671,38 @@ a.opt:hover { border-color: var(--pri); background: var(--pri-soft); color: var(
 pre.recipe { white-space: pre-wrap; font-family: inherit; font-size: 12px; line-height: 1.45; background: var(--head); border-radius: 4px; padding: 8px 10px; margin: 4px 0 0; max-height: 420px; overflow: auto; }
 details > summary { cursor: pointer; }
 @media print { .how[hidden] { display: none !important; } pre.recipe { max-height: none; } }
+
+/* Teacher calendar (#/calendar): lessons, and the practicals ordered on them in the board colours */
+.kw { --tl: var(--cw); --tl-ink: var(--ciw); --tl-dot: var(--dw); }
+.k0 { --tl: var(--c0); --tl-ink: var(--ci0); --tl-dot: var(--d0); }
+.k1 { --tl: var(--c1); --tl-ink: var(--ci1); --tl-dot: var(--d1); }
+.k2 { --tl: var(--c2); --tl-ink: var(--ci2); --tl-dot: var(--d2); }
+.kd { --tl: var(--green-soft); --tl-ink: var(--green-ink); --tl-dot: var(--green-ink); }
+.kdr { --tl: var(--surface); --tl-ink: var(--ink); --tl-dot: var(--muted); }
+.kx { --tl: var(--surface-2); --tl-ink: var(--muted); --tl-dot: var(--red); }
+.cal { margin: 1px 2px; border: 0; border-radius: 4px; padding: 3px 6px; text-align: left; cursor: pointer; display: flex; flex-direction: column; overflow: hidden; z-index: 1; font: inherit; font-size: 11px; line-height: 1.3; min-width: 0;
+  background: var(--tl); color: var(--tl-ink); }
+.cal.kdr { box-shadow: inset 0 0 0 1px var(--line-2); outline: 1.5px dashed var(--muted); outline-offset: -3px; }
+.cal.kx .ls, .cal.kx .lt { text-decoration: line-through; }
+.cal.none { background: var(--surface); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.cal.none .lstate { color: var(--pri-text); font-weight: 600; }
+.cal.none.past { background: var(--surface-2); cursor: default; }
+.cal:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.cal:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.cal .lt { font-weight: 600; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal .ls, .cal .lstate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal .ls { opacity: .85; }
+.cal .ord { background: var(--surface); color: var(--ink); border-radius: 3px; padding: 0 4px; margin-top: 2px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal .ord::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; background: var(--tl-dot); }
+.cal .ord em { font-style: normal; font-weight: 500; color: var(--muted); }
+.cal .ord.kx { text-decoration: line-through; color: var(--muted); }
+.cal.mini { margin: 0; padding: 2px 6px; }
+.cal.mini .lt { font-size: 11px; } .cal.mini .ls { font-size: 10.5px; font-weight: 600; opacity: 1; }
+.qmark { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; background: var(--violet-ink); color: var(--surface); font-size: 9.5px; font-weight: 800; vertical-align: 1px; }
+.cal-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--ink-2); align-items: center; }
+.cal-sum span { display: inline-flex; align-items: center; gap: 5px; }
+.cal-sum i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; background: var(--tl); box-shadow: inset 0 0 0 1px var(--line-2); }
+.cal-sum .kw i, .cal-sum .k0 i, .cal-sum .k1 i, .cal-sum .k2 i { background: var(--tl-dot); box-shadow: none; }
+.cal-sum .kdr i { outline: 1.5px dashed var(--muted); outline-offset: -2px; }
+.cal-sum .knone i { background: var(--surface); }
+.cal-sum strong { font-variant-numeric: tabular-nums; }
