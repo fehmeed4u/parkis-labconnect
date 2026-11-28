@@ -721,3 +721,7 @@ button.opt { font: inherit; cursor: pointer; width: 100%; }
 button.opt:hover { border-color: var(--pri); background: var(--pri-soft); }
 .porow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; }
 .porow .grow { flex: 1 1 200px; min-width: 0; }
+.ai-help { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 8px 12px; border-radius: 5px; background: var(--violet-soft); color: var(--violet-ink); font-size: 13px; }
+.ai-help > div { flex: 1 1 280px; } .ai-help .muted { color: inherit; opacity: .85; }
+.ai-help .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.tbl.risk.pick th:first-child { width: 32px; }

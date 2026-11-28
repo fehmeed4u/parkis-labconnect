@@ -4,6 +4,7 @@ import { $, modal, closeModal, toast, hazcardModal, statusChip, icon } from '../
 import { go, reload } from '../app.js';
 import * as aiImport from './aiimport.js';
 import { pickOrder } from './reuse.js';
+import { aiRiskDialog } from './airisk.js';
 import { autoRisks, mergeRisks, riskTable, ACTIVITIES, solutionPlan } from '../chem.js';
 
 /*
@@ -369,6 +370,9 @@ function form(el, q, editing, teacher, lesson) {
 
         <section class="card stack" aria-labelledby="rh" id="riskCard"><div class="row between wrap"><h2 class="h2" id="rh">Risk assessment</h2><span class="pill ${S.riskChecked ? 'ok' : 'warn'}">${S.riskChecked ? 'Checked' : 'Required before sending'}</span></div>
           <p class="muted small" style="margin:0">Filled in from the hazcards of your chemicals and from what the practical involves. Change anything, remove what doesn’t apply, and add your own rows.</p>
+          <div class="ai-help"><div><strong>Want a second opinion?</strong> <span class="muted small">Once the equipment, chemicals and method are in, your own AI can check these rows and suggest the essential ones — you choose what to keep.</span></div>
+            <button type="button" class="btn" id="riskAI">${icon('clipboard')} Get help from AI</button></div>
+          ${(S.riskRemoved || []).length ? `<p class="small muted" style="margin:0">Some automatic rows were removed. <button type="button" class="linkbtn" id="riskRestore">Bring the automatic rows back</button></p>` : ''}
           <div class="chips" role="group" aria-label="What the practical involves">${ACTIVITIES.filter(a => !a.always).map(a => { const on = S.risks.some(r => r.key === 'act:' + a.id);
             return `<button type="button" class="chip${on ? ' on' : ''}" aria-pressed="${on}" data-act-toggle="${a.id}">${esc(a.label)}</button>`; }).join('')}</div>
           <div class="scroll"><table class="tbl boxed risk edit"><thead><tr><th>Hazard (what could go wrong)</th><th>How to reduce the risk</th><th>If it happens</th><th></th></tr></thead><tbody>
@@ -422,6 +426,18 @@ function form(el, q, editing, teacher, lesson) {
     if (S.risks.some(r => r.key === key)) { S.activities = S.activities.filter(a => a !== id); S.riskRemoved.push(key); } else S.activities.push(id);
     S.riskChecked = false; rerender(); });
   el.querySelectorAll('[data-risk-rm]').forEach(b => b.onclick = () => { sync(); const r = S.risks[Number(b.dataset.riskRm)]; S.riskRemoved = (S.riskRemoved || []).concat(r.key); S.risks.splice(Number(b.dataset.riskRm), 1); S.riskChecked = false; rerender(); });
+  $('#riskAI').onclick = () => { sync(); aiRiskDialog(S, (rows, mode) => { sync();
+    const stamp = Date.now().toString(36);
+    const fresh = rows.map((r, i) => ({ key: `own:ai${stamp}${i}`, source: 'AI · ' + (r.source || 'suggested'), hazard: r.hazard, control: r.control, action: r.action, edited: true }));
+    if (mode === 'replace') { // automatic rows stay removed; earlier AI rows go; rows the teacher typed stay
+      S.riskRemoved = [...new Set((S.riskRemoved || []).concat(S.risks.filter(r => !String(r.key).startsWith('own:')).map(r => r.key)))];
+      S.risks = S.risks.filter(r => String(r.key).startsWith('own:') && !String(r.key).startsWith('own:ai'));
+    }
+    S.risks = S.risks.concat(fresh); S.riskChecked = false; form(el, q, editing, teacher, lesson); // no sync(): the inputs on screen are the old rows
+    toast(`${fresh.length} row${fresh.length > 1 ? 's' : ''} from the AI — check them, then tick “I have checked this risk assessment”`);
+    setTimeout(() => $('#riskCard')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0);
+  }); };
+  const rr = $('#riskRestore'); if (rr) rr.onclick = () => { sync(); S.riskRemoved = []; S.riskChecked = false; rerender(); };
   $('#riskAdd').onclick = () => { sync(); S.risks.push({ key: 'own:' + Date.now(), source: 'Added by the teacher', hazard: '', control: '', action: '', edited: true }); S.riskChecked = false; rerender();
     setTimeout(() => el.querySelector(`[data-risk="${S.risks.length - 1}"]`)?.focus(), 0); };
   el.querySelectorAll('[data-conc],[data-vol]').forEach(x => x.onchange = () => sync());
