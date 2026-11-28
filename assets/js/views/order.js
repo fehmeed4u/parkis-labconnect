@@ -3,6 +3,7 @@ import { esc, nice, niceLong, deadline, isLate, isLabRoom, labStatus, clashes, u
 import { $, modal, closeModal, toast, hazcardModal, statusChip, icon } from '../ui.js';
 import { go, reload } from '../app.js';
 import * as aiImport from './aiimport.js';
+import { pickOrder } from './reuse.js';
 import { autoRisks, mergeRisks, riskTable, ACTIVITIES, solutionPlan } from '../chem.js';
 
 /*
@@ -39,12 +40,13 @@ export async function render(el, _rest, q) {
     return pickLesson(el, q, r.teacher, null, r); }
   const editing = q.get('id') ? db.requests.find(r => r.id === q.get('id')) : null;
   if (editing && isTeacher && !teacherCanEdit(editing)) return locked(el, editing);
-  const teacher = editing ? editing.teacher : isTeacher ? me.name : (q.get('teacher') || '');
+  const fromReq = q.get('from') ? db.requests.find(r => r.id === q.get('from')) : null;
+  const teacher = editing ? editing.teacher : isTeacher ? me.name : (q.get('teacher') || fromReq?.teacher || '');
   if (editing && !q.get('date') && !q.get('pick')) return form(el, q, editing, teacher);
   if (!teacher || !q.get('date')) return pickLesson(el, q, teacher, editing);
   const lesson = lessonAt(teacher, q.get('date'), q.get('start')) || (editing && editing.date === q.get('date') && editing.start === q.get('start') ? editing : null);
   if (!lesson) { go(orderLink(q, { date: null, start: null })); return; }
-  if (!editing && !q.get('mode') && !q.get('practical')) return chooseStart(el, q, teacher, lesson);
+  if (!editing && !q.get('mode') && !q.get('practical') && !q.get('from')) return chooseStart(el, q, teacher, lesson);
   if (!editing && q.get('mode') === 'ai') return fromAI(el, q, teacher, lesson);
   if (!editing && q.get('mode') === 'ai-form' && (!S || S._for !== formKey(q, teacher))) { go(orderLink(q, { mode: 'ai' })); return; }
   return form(el, q, editing, teacher, lesson);
@@ -65,6 +67,7 @@ function pickLesson(el, q, teacher, editing, moving) {
   const slots = []; for (let t = dayStart; t < dayEnd; t += 30) slots.push(t);
   const slotOf = s => Math.max(0, Math.round((min(s) - dayStart) / 30));
   const practical = q.get('practical') ? db.library.find(p => p.id === q.get('practical')) : null;
+  const reuse = q.get('from') ? db.requests.find(r => r.id === q.get('from')) : null;
   const school = d => isSchoolDay(parse(d), db.settings.holidays);
 
   /** One lesson as a button: colour, state and what is already ordered. `mini` = one line, for the month view. */
@@ -131,6 +134,7 @@ function pickLesson(el, q, teacher, editing, moving) {
       <div class="ab-btns">${!isTeacher && !moving ? `<select id="teacher" aria-label="Teacher" style="width:220px"><option value="">Choose a teacher…</option>${teachers.map(t => `<option${t === teacher ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}</div></div>
     <p class="lede">${moving ? `Booked for ${esc(nice(moving.date))} ${esc(moving.start)} with ${esc(moving.class)}. Pick a later lesson — there’s no booking deadline, because the practical may already be prepared. The technicians are told.`
       : `${isTeacher ? 'Your timetable' : 'Their timetable'}. Technicians need ${db.settings.leadDays} working days — book by the date shown on each lesson. Late lessons can still be requested; they wait for approval.`}</p>
+    ${reuse ? `<div class="note ok">Using your order <strong>${esc(reuse.title)}</strong> (${esc(nice(reuse.date))}, ${esc(reuse.class)}) again — now pick the lesson. You can add more lessons on the next page. <a href="${orderLink(q, { from: null })}">Not this one</a></div>` : ''}
     ${practical ? `<div class="note ok">Ordering <strong>${esc(practical.title)}</strong> from the library — now pick the lesson. <a href="${orderLink(q, { practical: null })}">Not this one</a></div>` : ''}
     ${teacher ? (mine.length ? `
       <div class="cal-bar">
@@ -146,7 +150,7 @@ function pickLesson(el, q, teacher, editing, moving) {
 
   const t = $('#teacher'); if (t) t.onchange = () => go(orderLink(q, { teacher: t.value, date: null, start: null }));
   if (moving) { el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { const [date, start] = b.dataset.pick.split('|'); confirmMove(moving, lessonAt(teacher, date, start)); }); return; }
-  el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { const [date, start] = b.dataset.pick.split('|'); go(orderLink(q, { date, start, pick: null, view: null, w: null, m: null, teacher: isTeacher || editing ? null : teacher })); });
+  el.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { const [date, start] = b.dataset.pick.split('|'); go(orderLink(q, { date, start, pick: null, view: null, w: null, m: null, teacher: isTeacher || editing || q.get('from') ? null : teacher })); });
 }
 
 /** Postponing: check the new lesson (lab, equipment at that time) and move the request there. */
@@ -182,7 +186,7 @@ function confirmMove(r, l) {
 const notStartedText = r => r.status === 'submitted' ? 'It stays a late request, waiting for the technicians’ approval.'
   : Number(r.prep) > 0 ? 'It keeps its colour on the board — the technicians keep what they’ve already prepared.' : 'It stays booked. The technicians see that it moved.';
 
-const formKey = (q, teacher) => q.get('id') || [teacher, q.get('date'), q.get('start'), q.get('practical'), q.get('mode')].join('|');
+const formKey = (q, teacher) => q.get('id') || [teacher, q.get('date'), q.get('start'), q.get('practical'), q.get('mode'), q.get('from')].join('|');
 const mineReq = r => r.teacherEmail === session.me.email || r.teacher === session.me.name;
 
 /** A teacher opened a request the technicians have already started preparing: it can't be changed, only postponed. */
@@ -230,6 +234,10 @@ function chooseStart(el, q, teacher, l) {
         <span class="opt-ic">${icon('book')}</span><strong>From the practical library</strong>
         <span class="muted">Reuse a practical we’ve run before — kit and sets filled in, all editable.${libForGrade ? ` ${libForGrade} for Grade ${esc(l.grade || gradeOf(l.class))}.` : ''}</span>
         <span class="opt-go">${icon('arrow')}</span></a>
+      ${db.requests.some(r => r.teacher === teacher && !['draft', 'cancelled', 'rejected'].includes(r.status)) ? `<button type="button" class="opt" id="fromOrder">
+        <span class="opt-ic">${icon('clipboard')}</span><strong>From one of your earlier orders</strong>
+        <span class="muted">Order again something you already ran — preview it first, then everything is copied, all editable.</span>
+        <span class="opt-go">${icon('arrow')}</span></button>` : ''}
       <a class="opt" href="${orderLink(q, { mode: 'ai' })}">
         <span class="opt-ic">${icon('clipboard')}</span><strong>Bring a practical from AI <span class="pill new" style="margin-left:4px">New</span></strong>
         <span class="muted">Copy our prompt into ChatGPT, Gemini or Claude with your PDF, paste the answer back, see what we have.</span>
@@ -240,6 +248,7 @@ function chooseStart(el, q, teacher, l) {
         <span class="pill restricted">Coming soon</span></div>
     </div>
   </div>`;
+  const fo = el.querySelector('#fromOrder'); if (fo) fo.onclick = () => pickOrder(teacher, r => orderLink(q, { from: r.id }));
 }
 
 function lessonCard(l, q, teacher, editing) {
@@ -261,6 +270,11 @@ function form(el, q, editing, teacher, lesson) {
   if (!S || S._for !== key) {
     const p = q.get('practical') ? db.library.find(x => x.id === q.get('practical')) : null;
     S = editing ? JSON.parse(JSON.stringify(editing)) : { teacher, kit: [], sets: 6, title: p?.title || '', practicalId: p?.id || '', notes: '', lateChoice: '' };
+    const src = !editing && q.get('from') ? db.requests.find(r => r.id === q.get('from')) : null;
+    if (src) { const sets = Number(src.sets) || 6, c = JSON.parse(JSON.stringify(src));
+      Object.assign(S, { title: c.title, practicalId: c.practicalId || '', sets, notes: c.notes || '', method: c.method || '', prepNotes: c.prepNotes || '',
+        risks: Array.isArray(c.risks) ? c.risks : [], activities: c.activities || [], fromOrder: src.id,
+        kit: (c.kit || []).map(k => ({ ...k, perGroup: k.perGroup || round(Number(k.qty) / sets) || 1 })) }); }
     if (p && !editing) { const last = db.requests.filter(r => r.practicalId === p.id && Number(r.sets) > 0).sort((a, b) => b.date.localeCompare(a.date))[0]; if (last) S.sets = Number(last.sets); else if (Number(p.sets) > 0) S.sets = Number(p.sets);
       S.kit = libKit(p.kit, S.sets); Object.assign(S, { method: p.method || '', prepNotes: p.prepNotes || '', risks: Array.isArray(p.risks) ? p.risks : [] }); }
     if (editing) { S.kit.forEach(k => { k.perGroup = k.perGroup || Math.max(1, Math.round(k.qty / (S.sets || 1))); }); S.risks = Array.isArray(S.risks) ? S.risks : []; S.riskChecked = editing.status !== 'draft' && S.risks.length > 0; }
@@ -327,7 +341,8 @@ function form(el, q, editing, teacher, lesson) {
           <div class="row between wrap"><h2 class="h2">Practical and equipment</h2>${!editing ? `<a class="small" href="#/library?${new URLSearchParams({ order: orderLink(q, { mode: null, practical: null }).slice(1), grade: S.grade || gradeOf(S.class) || '' })}">Pick from the library instead</a>` : ''}</div>
           ${S.fromAI ? `<div class="note ok">Planned with AI. Check the quantities and the notes (method, safety, disposal) before you send it — it’s your request.</div>` : ''}
           ${unavailable(db, S).length ? `<div class="note warn"><strong>We don’t have ${unavailable(db, S).length === 1 ? 'this' : 'these'}:</strong> ${unavailable(db, S).map(u => esc(u.name)).join(', ')}. You can still send the request — the technicians will try to order or borrow ${unavailable(db, S).length === 1 ? 'it' : 'them'}, or suggest a swap. Leave enough time.</div>` : ''}
-          ${fromLib ? `<div class="note ok">From the library: <strong>${esc(fromLib.title)}</strong>. The kit and sets are from last time — change anything you need.</div>` : ''}
+          ${S.fromOrder && (o => o ? `<div class="note ok">Copied from your order on <strong>${esc(nice(o.date))}</strong> with ${esc(o.class)} (${esc(o.sets)} groups). Check the number of groups and anything that changes for this class.${o.rating || o.feedback ? `<br><strong>How it went last time${o.rating ? ': ★ ' + esc(o.rating) : ''}</strong>${o.feedback ? ' — ' + esc(o.feedback) : ''}` : ''}</div>` : '')(db.requests.find(x => x.id === S.fromOrder)) || ''}
+          ${!S.fromOrder && fromLib ? `<div class="note ok">From the library: <strong>${esc(fromLib.title)}</strong>. The kit and sets are from last time — change anything you need.</div>` : ''}
           <div class="grid2" style="grid-template-columns:minmax(0,1fr) 120px"><label class="fld">Practical<select id="practical"><option value="">— New practical (type the name below) —</option>${lib.map(p => `<option value="${esc(p.id)}"${p.id === S.practicalId ? ' selected' : ''}>${esc(p.title)} · G${esc(p.grade)} ${esc(p.subject)}</option>`).join('')}</select></label>
           <label class="fld">Number of sets<input id="sets" type="number" min="1" max="40" value="${esc(S.sets)}"></label></div>
           <label class="fld"${S.practicalId ? ' hidden' : ''}>Practical name<input id="title" value="${esc(S.title)}" required placeholder="e.g. Sound waves on an oscilloscope"></label>
@@ -462,7 +477,7 @@ function form(el, q, editing, teacher, lesson) {
 
   async function save(status) {
     sync();
-    const r = { ...S }; delete r._for; delete r.topic; delete r.fromAI; r.status = status; r.late = !!late;
+    const r = { ...S }; delete r._for; delete r.topic; delete r.fromAI; delete r.fromOrder; r.status = status; r.late = !!late;
     r.kit = S.kit.map(({ itemId, name, qty, conc, vol }) => ({ itemId, name, qty, ...(conc ? { conc } : {}), ...(vol ? { vol: Number(vol) } : {}) }));
     r.risks = S.risks.map(({ key, source, hazard, control, action, edited }) => ({ key, source, hazard, control, action, ...(edited ? { edited: true } : {}) }));
     delete r.riskChecked; delete r.riskRemoved;

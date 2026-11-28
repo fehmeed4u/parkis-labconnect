@@ -5,6 +5,7 @@ import { go, reload } from '../app.js';
 import { call } from '../store.js';
 import { sheet, wireSheet } from './prep.js';
 import { mineOf } from './home.js';
+import { reuseLinks, wireReuse } from './reuse.js';
 
 const st = { tab: 'open', q: '', mine: 'upcoming', limit: 25 };
 /** Wide enough for the queue and the prep sheet side by side (sidebar + 340px queue + 560px sheet). */
@@ -100,7 +101,9 @@ function mine(el) {
       ${r.techNotes && r.status === 'rejected' ? `<div class="note bad">${esc(r.techNotes)}</div>` : ''}
       ${r.rating ? `<div class="small muted">Your rating: ★ ${esc(r.rating)}${r.feedback ? ' · ' + esc(r.feedback) : ''}</div>` : ''}
       ${r.date >= today ? teacherActions(r) : ''}
+      ${r.status === 'draft' ? '' : `<div class="row gap small wrap">${reuseLinks(r)}</div>`}
     </article>`; }).join('') || '<p class="muted">Nothing here.</p>'}</section></div>`;
   el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { st.mine = b.dataset.t; mine(el); });
   el.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => cancelRequest(b.dataset.cancel));
+  wireReuse(el);
 }

@@ -5,6 +5,7 @@ import { go } from '../app.js';
 import { mineOf } from './home.js';
 import { teacherActions, cancelRequest } from './requests.js';
 import { linkNote } from './week.js';
+import { reuseLinks, wireReuse } from './reuse.js';
 
 /*
   #/calendar — the teacher's own calendar: every lesson on their timetable, and on it every practical they have ordered
@@ -140,7 +141,9 @@ function details(ids) {
       ${linkNote(r)}
       ${r.postponedFrom ? `<div class="small muted">Postponed from ${esc(nice(r.postponedFrom.slice(0, 10)))} ${esc(r.postponedFrom.slice(11))}</div>` : ''}
       ${r.date >= today ? teacherActions(r) : ''}
+      ${k === 'dr' ? '' : `<div class="row gap small wrap">${reuseLinks(r)}</div>`}
     </article>`; }).join('')}
     <div class="row end"><button class="btn" data-close>Close</button></div>`);
   d.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => cancelRequest(b.dataset.cancel));
+  wireReuse(d);
 }

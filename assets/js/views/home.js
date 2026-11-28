@@ -3,6 +3,7 @@ import { esc, iso, nice, parse, deadline, roomName, gradeOf, stageOf, STAGES } f
 import { statusChip, toast, confirmBox, promptBox } from '../ui.js';
 import { reload } from '../app.js';
 import { teacherActions, cancelRequest } from './requests.js';
+import { reuseLinks, viewOrder } from './reuse.js';
 
 export const mineOf = me => db.requests.filter(r => r.teacherEmail === me.email || r.teacher === me.name);
 const isOpen = r => !['cancelled', 'rejected', 'done'].includes(r.status);
@@ -42,6 +43,7 @@ export async function render(el) {
             ${r.postponedFrom ? `<div class="small muted">Postponed from ${esc(nice(r.postponedFrom.slice(0, 10)))} ${esc(r.postponedFrom.slice(11))}</div>` : ''}
             ${r.status === 'rejected' ? `<div class="note bad">Rejected${r.techNotes ? ': ' + esc(r.techNotes) : ''}</div>` : ''}
             ${teacherActions(r)}
+            ${r.status === 'draft' ? '' : `<div class="row gap small wrap">${reuseLinks(r)}</div>`}
           </article>`; }).join('') : '<p class="muted">Nothing booked yet. <a href="#/order">Order a practical</a> or pick one from the <a href="#/library">library</a>.</p>'}
         </div>
         <div class="step-legend" aria-hidden="true">${STAGES.map(x => `<span>${x}</span>`).join('<span>›</span>')}</div>
@@ -52,7 +54,7 @@ export async function render(el) {
             <div>${esc(r.title)}, ${esc(r.class)}: ${esc(r.query || ('they suggest ' + r.offer))}</div>
             <div class="row gap">${r.query ? `<button class="btn pri small" data-reply="${esc(r.id)}">Reply</button>` : `<button class="btn pri small" data-accept-offer="${esc(r.id)}">Accept</button><a class="btn small" href="#/order?id=${esc(r.id)}">Change</a>`}</div></div>`).join('')}
           ${feedback.slice(0, 4).map(r => `<div class="action"><div class="kicker">Feedback due</div><div>${esc(r.title)}, ${esc(r.class)} — how did it go?</div>
-            <div class="row"><button class="btn small" data-fb="${esc(r.id)}">Rate in 30 seconds</button></div></div>`).join('')}
+            <div class="row gap wrap"><button class="btn small" data-fb="${esc(r.id)}">Rate in 30 seconds</button>${reuseLinks(r)}</div></div>`).join('')}
           ${!queried.length && !feedback.length ? '<p class="muted small">Nothing right now.</p>' : ''}
         </div></section>
         <section class="card"><h2 class="h2" style="margin-bottom:6px">Booking rules</h2><ul class="rules">
@@ -64,6 +66,7 @@ export async function render(el) {
     </div>
   </div>`;
   el.onclick = async e => {
+    const vo = e.target.closest('[data-view-order]'); if (vo) { viewOrder(vo.dataset.viewOrder); return; }
     const c = e.target.closest('[data-cancel]'), f = e.target.closest('[data-fb]'), o = e.target.closest('[data-accept-offer]'), q = e.target.closest('[data-reply]');
     try {
       if (c) await cancelRequest(c.dataset.cancel);
