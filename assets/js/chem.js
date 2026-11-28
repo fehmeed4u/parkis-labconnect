@@ -75,7 +75,9 @@ export function solutionPlan(db, k, sets) {
 }
 
 /* ---------- risk assessment ---------- */
-/** Activities a practical can involve. Picked up from words in the title, method and kit, or ticked by the teacher. */
+/** Activities a practical can involve. Picked up from words in the title, method and kit, or ticked by the teacher.
+ *  A word matches at the start of a word ("cell" also finds "cells"). A word that is ambiguous on its own can be written
+ *  as { word, with: [...] }: it then counts only when one of the `with` words is also in the practical. */
 export const ACTIVITIES = [
   { id: 'glass', label: 'Glassware (always)', always: true, words: [],
     hazard: 'Broken glass can cut hands.', control: 'Check glassware for cracks before use. Do not overfill. Carry one item at a time.', action: 'Do not pick up broken glass by hand — tell the teacher; use the brush and dustpan and the glass bin. Cuts: rinse, apply pressure, first aid.' },
@@ -83,9 +85,9 @@ export const ACTIVITIES = [
     hazard: 'Burns from flames, hot apparatus and hot liquids; hair or clothing catching fire.', control: 'Tie back long hair and loose clothing. Use the safety (yellow) flame when not heating. Stand up, never leave the flame. Use tongs; let apparatus cool before touching. Point boiling tubes away from people.', action: 'Burns: cool under cold running water for at least 10 minutes. Fire: turn off the gas; smother small fires with a fire blanket. Tell the teacher.' },
   { id: 'hotwater', label: 'Hot water / water bath / kettle', words: ['water bath', 'kettle', 'hot water', 'boiling water', 'beaker of hot'],
     hazard: 'Scalds from hot water and steam.', control: 'Stand while working. Keep kettles and water baths at the back of the bench, cables tidy. Do not carry beakers of very hot water across the room.', action: 'Scald: cool under cold running water for at least 10 minutes; tell the teacher.' },
-  { id: 'titration', label: 'Titration', words: ['titration', 'titrate', 'burette', 'pipette'],
+  { id: 'titration', label: 'Titration', words: ['titration', 'titrate', 'burette', 'volumetric pipette'], // not 'pipette': dropping pipettes are everywhere
     hazard: 'Splashes of acid or alkali in the eyes or on the skin; burette falling; pipette filler misuse.', control: 'Wear eye protection. Fill the burette below eye level, using a small funnel removed after filling. Clamp the burette securely. Use a pipette filler — never mouth pipette.', action: 'Eyes: rinse with water for 10 minutes, tell the teacher. Skin: rinse with water. Wipe up small spills with a damp cloth.' },
-  { id: 'electricity', label: 'Low-voltage electricity', words: ['circuit', 'voltage', 'power supply', 'power pack', 'battery', 'cell', 'resistor', 'ammeter', 'voltmeter', 'electrolysis', 'lamp'],
+  { id: 'electricity', label: 'Low-voltage electricity', words: ['circuit', 'voltage', 'power supply', 'power pack', 'battery', 'voltaic cell', 'electrochemical cell', 'dry cell', 'cell holder', 'resistor', 'ammeter', 'voltmeter', 'electrolysis', 'lamp'],
     hazard: 'Hot wires or resistors; short circuits; mains-powered packs.', control: 'Use low-voltage supplies only (≤ 12 V). Switch off before changing the circuit. Do not touch resistors or wires that may be hot. Keep water away from mains plugs.', action: 'Switch off at the supply. Burns: cool under cold running water. Report damaged leads or packs.' },
   { id: 'electrolysis', label: 'Electrolysis (gases)', words: ['electrolysis', 'electrolyse', 'electrode'],
     hazard: 'Chlorine or other gases released at the electrodes; solutions may be irritant.', control: 'Run only for the time needed, in a well-ventilated room (or fume cupboard for chlorine). Low voltage only. Wear eye protection.', action: 'Anyone affected by gas: move to fresh air, tell the teacher. Rinse splashes with water.' },
@@ -99,7 +101,7 @@ export const ACTIVITIES = [
     hazard: 'Flammable vapour can catch fire.', control: 'No naked flames nearby (heat with a water bath, not a Bunsen). Use small volumes and keep bottles closed.', action: 'Fire: smother with a fire blanket or damp cloth; turn off gas. Skin/eyes: rinse with water.' },
   { id: 'gases', label: 'Gases produced', words: ['gas', 'hydrogen', 'oxygen', 'carbon dioxide', 'chlorine', 'ammonia', 'sulfur dioxide', 'collect'],
     hazard: 'Gases may be toxic, irritant or form explosive mixtures (hydrogen).', control: 'Use small amounts in a well-ventilated room; use a fume cupboard for toxic gases. Keep flames away from hydrogen except for the squeaky-pop test.', action: 'Anyone affected: move to fresh air, tell the teacher.' },
-  { id: 'foodtests', label: 'Food tests', words: ['food test', 'benedict', 'biuret', 'iodine', 'emulsion', 'reducing sugar'],
+  { id: 'foodtests', label: 'Food tests', words: ['food test', 'benedict', 'biuret', 'emulsion', 'reducing sugar', { word: 'iodine', with: ['starch', 'food'] }], // iodine alone is often a stain or a halogen
     hazard: 'Hot water bath (Benedict’s); irritant reagents; food allergies.', control: 'Heat Benedict’s tests in a water bath, not a flame. Wear eye protection. Do not eat any food in the lab; check allergies (e.g. nuts).', action: 'Eyes: rinse with water for 10 minutes. Scalds: cold water for 10 minutes.' },
   { id: 'light', label: 'Lasers / bright light / UV', words: ['laser', 'uv', 'ultraviolet', 'stroboscope'],
     hazard: 'Eye damage from lasers or UV; strobes can affect people with epilepsy.', control: 'Class 2 lasers only; never look into the beam or point at people. UV: shielded lamps, short exposure. Check for photosensitive epilepsy before using strobes.', action: 'Eye exposure: tell the teacher; seek medical advice if vision is affected.' },
@@ -118,7 +120,8 @@ const GENERAL_CHEM = 'Wear eye protection. Use the lowest concentration and smal
 export function autoRisks(db, req) {
   const text = [req.title, req.method, ...(req.kit || []).map(k => k.name)].join(' ').toLowerCase();
   const rows = [];
-  const found = w => new RegExp('(^|[^a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(text); // start of a word: "eye" is not in "Erlenmeyer"
+  const has = w => new RegExp('(^|[^a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(text); // start of a word: "eye" is not in "Erlenmeyer"
+  const found = w => typeof w === 'string' ? has(w) : has(w.word) && (w.with || []).some(has);
   const acts = ACTIVITIES.filter(a => a.always || (req.activities || []).includes(a.id) || a.words.some(found));
   acts.forEach(a => rows.push({ key: 'act:' + a.id, source: a.label, hazard: a.hazard, control: a.control, action: a.action }));
   const codes = new Set(); (req.kit || []).forEach(k => (db.inventory.find(i => i.id === k.itemId)?.hazcards || []).forEach(c => codes.add(c)));
