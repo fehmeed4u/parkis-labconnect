@@ -1,5 +1,5 @@
 import { db, session, call } from '../store.js';
-import { esc, iso, addDays, monday, min, fmtMin, nice, DAYS, hazcardsFor, roomName, labRooms, clashes, gradeOf, prepOf, lightOf, LIGHTS, ACTIVE } from '../logic.js';
+import { esc, iso, addDays, monday, min, fmtMin, nice, DAYS, hazcardsFor, roomName, labRooms, clashes, gradeOf, prepOf, lightOf, LIGHTS, ACTIVE, linkedOf } from '../logic.js';
 import { $, modal, closeModal, toast, promptBox } from '../ui.js';
 import { go, reload, themePicker, wireThemes, openTab } from '../app.js';
 
@@ -108,6 +108,7 @@ export function overview(id) {
   ${hz.length ? `<div class="chips"><span class="kicker danger">Hazcards</span>${hz.map(h => `<span class="chip hz">${esc(h.code)}</span>`).join('')}</div>` : ''}
   ${cl.length ? `<div class="note bad">${cl.map(c => `${esc(c.item.name)}: ${c.have} in stock, ${c.need} needed${c.used ? ` + ${c.used} booked by others at this time` : ''}`).join('<br>')}</div>` : ''}
   ${flagNote(r)}
+  ${linkNote(r)}
   ${r.status === 'submitted' ? `<div class="note late-w"><strong>Late request — waiting for your approval.</strong> Sent ${esc(new Date(r.createdAt || r.updatedAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}${r.offer ? ` · offered: ${esc(r.offer)}` : ''}
     <div class="row gap wrap" style="margin-top:8px"><button class="btn small pri" data-act="accept">Approve</button><button class="btn small" data-act="query">Query</button><button class="btn small" data-act="offer">Change day / time</button><button class="btn small danger-outline" data-act="reject">Reject</button></div></div>` : ''}
   ${r.query ? `<div class="note query"><strong>You asked:</strong> ${esc(r.query)}</div>` : ''}
@@ -115,6 +116,18 @@ export function overview(id) {
   ${r.notes ? `<p class="small"><strong>Teacher’s note:</strong> ${esc(r.notes)}</p>` : ''}
   ${r.status === 'cancelled' ? '' : `<div class="row gap"><button class="swatch d0${p === 0 ? ' on' : ''}" data-prep="0" aria-label="Mark not started" aria-pressed="${p === 0}"></button><button class="swatch d1${p === 1 ? ' on' : ''}" data-prep="1" aria-label="Mark in progress" aria-pressed="${p === 1}"></button><button class="swatch d2${p === 2 ? ' on' : ''}" data-prep="2" aria-label="Mark prepared" aria-pressed="${p === 2}"></button>
   <a class="btn pri" style="margin-left:auto" href="#/prep/${esc(r.id)}" target="_blank" data-newtab title="Opens in a new tab">Prep sheet ↗</a></div>`}`;
+}
+
+/** The same order booked for other lessons: other sections, or the same class carrying on over more lessons. */
+export function linkNote(r) {
+  const others = linkedOf(db, r); if (!others.length) return '';
+  const when = o => `${nice(o.date)} ${o.start}`;
+  const sameClass = others.filter(o => o.class === r.class), before = sameClass.filter(o => o.date + o.start < r.date + r.start), after = sameClass.filter(o => o.date + o.start > r.date + r.start);
+  const staff = session.me.role !== 'teacher';
+  return `<div class="note link"><strong>Same order for ${others.length} other lesson${others.length > 1 ? 's' : ''}:</strong>
+    ${others.map(o => `${esc(when(o))} · ${esc(o.class)}${o.room !== r.room ? ' · ' + esc(roomName(db, o.room)) : ''}`).join('; ')}.
+    ${before.length ? `<br>Carries on from ${esc(when(before[before.length - 1]))} with this class${staff ? ' — the kit may still be set up' : ''}.` : ''}
+    ${after.length ? `<br>Carries on ${esc(when(after[0]))} with this class${staff ? ' — leave it set up if you can' : ''}.` : ''}</div>`;
 }
 
 /** What changed since the technicians last looked: changed / cancelled / postponed by the teacher. Dismissing it clears the flag. */

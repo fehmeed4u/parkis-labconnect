@@ -29,7 +29,7 @@ var TABLES = {
   Library:      ['id', 'title', 'grade', 'subject', 'course', 'topic', 'kit', 'prepMinutes', 'method', 'risks', 'prepNotes', 'sets', 'sources'],
   Recipes:      ['number', 'title', 'names', 'hazcards', 'solutes', 'text'],        // from the school's CLEAPSS Recipe Sheets (import file)
   RiskCards:    ['code', 'title', 'signal', 'hazards', 'controls', 'emergency', 'disposal'], // from the school's CLEAPSS Hazcards (import file)
-  Requests:     ['id', 'createdAt', 'updatedAt', 'teacherEmail', 'teacher', 'class', 'grade', 'subject', 'date', 'start', 'end', 'room', 'timetabledRoom', 'practicalId', 'title', 'sets', 'kit', 'notes', 'status', 'prep', 'late', 'lateChoice', 'swapWith', 'offer', 'techNotes', 'rating', 'feedback', 'history', 'query', 'reply', 'hodApproved', 'flag', 'postponedFrom', 'method', 'risks', 'activities', 'prepNotes']
+  Requests:     ['id', 'createdAt', 'updatedAt', 'teacherEmail', 'teacher', 'class', 'grade', 'subject', 'date', 'start', 'end', 'room', 'timetabledRoom', 'practicalId', 'title', 'sets', 'kit', 'notes', 'status', 'prep', 'late', 'lateChoice', 'swapWith', 'offer', 'techNotes', 'rating', 'feedback', 'history', 'query', 'reply', 'hodApproved', 'flag', 'postponedFrom', 'method', 'risks', 'activities', 'prepNotes', 'groupId']
 };
 var AUTH_COLS = ['passwordHash', 'salt', 'mustChange'];
 var SESSION_HOURS = 12, HASH_ROUNDS = 2000, MAX_FAILS = 5;

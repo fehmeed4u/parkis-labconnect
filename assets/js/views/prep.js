@@ -2,7 +2,7 @@ import { db, session, call } from '../store.js';
 import { esc, nice, niceLong, hazcardsFor, roomName, clashes, unavailable, gradeOf, prepOf } from '../logic.js';
 import { hazcardModal, toast, promptBox, statusChip, iconImg } from '../ui.js';
 import { reload } from '../app.js';
-import { flagNote } from './week.js';
+import { flagNote, linkNote } from './week.js';
 import { solutionPlan, riskTable } from '../chem.js';
 let showHow = (() => { try { return localStorage.getItem('sp_prep_how') !== 'hide'; } catch (e) { return true; } })();
 
@@ -41,6 +41,7 @@ export function sheet(r) {
       <a class="btn" href="#/order?id=${esc(r.id)}">Edit request</a>
     </div>` : ''}
     ${flagNote(r)}
+    ${linkNote(r)}
     ${r.status === 'submitted' ? `<div class="note late-w"><strong>Late request — waiting for approval.</strong> Sent ${esc(new Date(r.createdAt || r.updatedAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}${r.offer ? ' · you offered: ' + esc(r.offer) : ''}. <button class="linkbtn" data-act="offer">Offer another day / time</button></div>` : ''}
     ${hz.length ? `<div class="chips"><span class="kicker danger" style="margin-right:4px">Hazcards</span>${hz.map(h => `<button class="chip hz" data-hz="${esc(h.code)}">${esc(h.code)}${h.title ? ' · ' + esc(h.title) : ''}</button>`).join('')}</div>` : ''}
     ${(un => un.length ? `<div class="short"><span><strong>Not in our inventory:</strong> ${un.map(u => `${esc(u.name)} × ${esc(u.qty)}${u.reason === 'none in stock' ? ' (none in stock)' : ''}`).join(', ')}. The teacher sent it anyway — order, borrow or suggest a swap.</span>

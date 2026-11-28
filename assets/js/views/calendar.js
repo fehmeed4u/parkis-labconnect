@@ -4,6 +4,7 @@ import { modal, statusChip } from '../ui.js';
 import { go } from '../app.js';
 import { mineOf } from './home.js';
 import { teacherActions, cancelRequest } from './requests.js';
+import { linkNote } from './week.js';
 
 /*
   #/calendar — the teacher's own calendar: every lesson on their timetable, and on it every practical they have ordered
@@ -136,6 +137,7 @@ function details(ids) {
       ${r.query ? `<div class="note query"><strong>Technician asks:</strong> ${esc(r.query)} — reply from <a href="#/home">Home</a>.</div>` : ''}
       ${r.offer && r.status === 'submitted' ? `<div class="note query">The technicians suggest <strong>${esc(r.offer)}</strong> — accept it from <a href="#/home">Home</a>.</div>` : ''}
       ${r.status === 'rejected' ? `<div class="note bad">Rejected${r.techNotes ? ': ' + esc(r.techNotes) : ''}</div>` : ''}
+      ${linkNote(r)}
       ${r.postponedFrom ? `<div class="small muted">Postponed from ${esc(nice(r.postponedFrom.slice(0, 10)))} ${esc(r.postponedFrom.slice(11))}</div>` : ''}
       ${r.date >= today ? teacherActions(r) : ''}
     </article>`; }).join('')}

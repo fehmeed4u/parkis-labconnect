@@ -1,5 +1,5 @@
 import { db, session, call } from '../store.js';
-import { esc, nice, niceLong, deadline, isLate, isLabRoom, labStatus, clashes, unavailable, hazcardsFor, roomName, totalStock, iso, addDays, monday, min, fmtMin, dayCode, isSchoolDay, parse, DAYS, gradeOf, gradesOf, lightOf, LIGHTS, teacherCanEdit, canPostpone } from '../logic.js';
+import { esc, nice, niceLong, deadline, isLate, isLabRoom, labStatus, clashes, unavailable, hazcardsFor, roomName, totalStock, iso, addDays, monday, min, fmtMin, dayCode, isSchoolDay, parse, DAYS, gradeOf, gradesOf, lightOf, LIGHTS, teacherCanEdit, canPostpone, upcomingLessons, linkedOf } from '../logic.js';
 import { $, modal, closeModal, toast, hazcardModal, statusChip, icon } from '../ui.js';
 import { go, reload } from '../app.js';
 import * as aiImport from './aiimport.js';
@@ -282,6 +282,8 @@ function form(el, q, editing, teacher, lesson) {
   const back = editing ? (me.role === 'teacher' ? '#/home' : '#/requests/' + editing.id) : q.get('mode') === 'ai-form' ? orderLink(q, { mode: 'ai' }) : orderLink(q, { mode: null, practical: null });
 
   const canSend = S.title && S.kit.length && S.risks.length && S.riskChecked && !(late && S.lateChoice !== 'draft');
+  const X = extraLessons(S); const picked = X.all.filter(l => S.extras.some(e => e.key === l.key));
+  const linked = editing ? linkedOf(db, editing) : [];
   el.innerHTML = `<div class="page">
     <div class="actionbar"><div class="stack" style="gap:2px">
       <div class="row gap wrap"><a href="${back}" class="small">‹ ${editing ? 'Back' : 'How to start'}</a>
@@ -312,6 +314,14 @@ function form(el, q, editing, teacher, lesson) {
             <span class="small grow">${l.state === 'free' ? 'Nobody in this lab' : 'Booked by ' + esc(l.who) + ' · ' + esc(l.cls) + (l.title ? ' · ' + esc(l.title) : '')}</span></button>`).join('')}
             <button type="button" class="labrow${S.room === S.timetabledRoom ? ' on' : ''}" data-lab="${esc(S.timetabledRoom)}"><strong>${esc(S.timetabledRoom)}</strong><span class="muted small">Stay in the classroom</span><span class="pill">Demo / no wet work</span><span></span></button></div>
           <p class="muted small">Free: book it. Lesson, no practical: ask that teacher to swap rooms. Practical booked: not available.</p></section>` : ''}
+
+        <section class="card stack" aria-labelledby="xh"><div class="row between wrap"><h2 class="h2" id="xh">Use this order for other lessons too</h2>${picked.length ? `<span class="pill ok">${picked.length} more lesson${picked.length > 1 ? 's' : ''}</span>` : ''}</div>
+          <p class="muted small" style="margin:0">Tick your other sections of this class, or the next lessons if the practical runs over more than one lesson. Each lesson gets its own copy of this order — same practical, equipment, method and risk assessment — and you can change, postpone or cancel each one on its own later.</p>
+          ${linked.length ? `<div class="note link">Already booked with this order: ${linked.map(o => `${esc(nice(o.date))} ${esc(o.start)} · ${esc(o.class)}`).join('; ')}. Changes here only change this lesson.</div>` : ''}
+          ${xGroup(`Other sections of Grade ${esc(S.grade || gradeOf(S.class))} ${esc(S.subject || '')}`, X.sections, 'No other sections of this grade in the next few weeks.')}
+          ${xGroup(`Carry on with ${esc(S.class)} (more than one lesson)`, X.cont, 'No more lessons with this class in the next two weeks.')}
+          ${X.other.length ? `<details${X.other.some(l => S.extras.some(e => e.key === l.key)) ? ' open' : ''}><summary class="small strong" style="cursor:pointer">All my other lessons in the next 4 weeks (${X.other.length})</summary>${xGroup('', X.other, '')}</details>` : ''}
+        </section>
 
         <section class="card stack">
           <div class="row between wrap"><h2 class="h2">Practical and equipment</h2>${!editing ? `<a class="small" href="#/library?${new URLSearchParams({ order: orderLink(q, { mode: null, practical: null }).slice(1), grade: S.grade || gradeOf(S.class) || '' })}">Pick from the library instead</a>` : ''}</div>
@@ -361,6 +371,7 @@ function form(el, q, editing, teacher, lesson) {
         <section class="card pad-s"><h2 class="h2" style="margin-bottom:6px">Checks before sending</h2><ul class="checks">
           ${late ? `<li class="bad-t">! Late: deadline was end of ${esc(nice(dl(cur.date)))}</li>` : `<li class="ok-t">✓ On time: book by end of ${esc(nice(dl(cur.date)))}</li>`}
           <li class="ok-t">✓ Matches your timetable</li>
+          ${picked.length ? `<li class="${picked.some(l => l.late) ? 'warn-t' : 'ok-t'}">${picked.some(l => l.late) ? '!' : '✓'} Also for ${picked.length} more lesson${picked.length > 1 ? 's' : ''}${picked.some(l => l.late) ? ` (${picked.filter(l => l.late).length} late — wait for approval)` : ''}</li>` : ''}
           ${inClassroom && S.room === S.timetabledRoom ? '<li class="warn-t">! Lesson is in a classroom — pick a lab</li>' : `<li class="ok-t">✓ ${inClassroom ? 'Moved to a lab' : 'Lesson is in a lab'} (${esc(roomName(db, S.room))})</li>`}
           ${clash.length ? `<li class="bad-t">! ${clash.length} equipment clash${clash.length > 1 ? 'es' : ''}</li>` : S.kit.length ? '<li class="ok-t">✓ Equipment free</li>' : '<li class="warn-t">! Add the equipment</li>'}
           ${unavailable(db, S).length ? `<li class="warn-t">! ${unavailable(db, S).length} item${unavailable(db, S).length > 1 ? 's' : ''} we don’t have — technicians will source</li>` : ''}
@@ -378,6 +389,9 @@ function form(el, q, editing, teacher, lesson) {
     el.querySelectorAll('[data-risk]').forEach(x => { const r = S.risks[Number(x.dataset.risk)]; if (r[x.dataset.f] !== x.value) { r[x.dataset.f] = x.value; r.edited = true; } }); };
   const rerender = () => { sync(); form(el, q, editing, teacher, lesson); };
   el.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { S.room = b.dataset.lab; rerender(); });
+  el.querySelectorAll('[data-extra]').forEach(c => c.onchange = () => { const l = X.all.find(x => x.key === c.dataset.extra);
+    S.extras = S.extras.filter(e => e.key !== l.key); if (c.checked) S.extras.push({ key: l.key, room: l.autoRoom }); rerender(); });
+  el.querySelectorAll('[data-xroom]').forEach(s => s.onchange = () => { const e = S.extras.find(x => x.key === s.dataset.xroom); if (e) e.room = s.value; });
   el.querySelectorAll('[data-late]').forEach(b => b.onclick = () => { S.lateChoice = b.dataset.late; rerender(); });
   $('#practical').onchange = e => { const p = db.library.find(x => x.id === e.target.value); sync();
     if (p) { S.practicalId = p.id; S.title = p.title; S.kit = libKit(p.kit, S.sets); } else { S.practicalId = ''; S.title = ''; } form(el, q, editing, teacher, lesson); };
@@ -433,6 +447,7 @@ function form(el, q, editing, teacher, lesson) {
       const cards = hazcardsFor(db, S.kit);
       modal(`<div class="row between"><div><div class="kicker">Check before sending</div><h2 class="h2">${esc(S.title)}</h2></div><button class="icon-btn" data-close aria-label="Close">×</button></div>
         <p class="muted">${esc(niceLong(S.date))} · ${esc(S.start)}–${esc(S.end)} · ${esc(S.class)} · ${esc(roomName(db, S.room))} · <strong>${esc(S.sets)} groups</strong></p>
+        ${picked.length ? `<div class="note link"><strong>Also for ${picked.length} more lesson${picked.length > 1 ? 's' : ''}:</strong> ${picked.map(l => `${esc(nice(l.date))} ${esc(l.start)} · ${esc(l.class)} · ${esc(roomName(db, S.extras.find(e => e.key === l.key).room))}${l.late ? ' (late)' : ''}`).join('; ')}</div>` : ''}
         <h3 class="h3">Equipment</h3><ul class="rules">${equip.map(k => `<li>${esc(k.name)} × ${esc(k.qty)}</li>`).join('') || '<li class="muted">None</li>'}</ul>
         ${chems.length ? `<h3 class="h3">Chemicals</h3><ul class="rules">${chems.map(k => `<li>${esc(k.name)}${k.conc ? ' · ' + esc(k.conc) : ''}${k.vol ? ` · ${esc(k.vol)} cm³ per group (${esc(Number(k.vol) * S.sets)} cm³ in all)` : ''}</li>`).join('')}</ul>` : ''}
         <h3 class="h3">Method</h3>${S.method ? `<p style="white-space:pre-wrap">${esc(S.method)}</p>` : '<p class="muted">No method given.</p>'}
@@ -440,7 +455,7 @@ function form(el, q, editing, teacher, lesson) {
         <h3 class="h3">Risk assessment</h3>${riskTable(S.risks)}
         ${S.prepNotes ? `<h3 class="h3">How to make up the solutions</h3><p style="white-space:pre-wrap">${esc(S.prepNotes)}</p>` : ''}
         ${S.notes ? `<h3 class="h3">Notes for the technicians</h3><p style="white-space:pre-wrap">${esc(S.notes)}</p>` : ''}
-        <div class="row end gap wrap"><button class="btn" data-close>Back to edit</button><button class="btn pri" id="pvSend">${late ? 'Send late request' : 'Send to the technicians'}</button></div>`, { wide: true, onClose: () => res(false) });
+        <div class="row end gap wrap"><button class="btn" data-close>Back to edit</button><button class="btn pri" id="pvSend">${late ? 'Send late request' : 'Send to the technicians'}${picked.length ? ` (${picked.length + 1} lessons)` : ''}</button></div>`, { wide: true, onClose: () => res(false) });
       $('#pvSend').onclick = () => { closeModal(); res(true); };
     });
   }
@@ -458,9 +473,51 @@ function form(el, q, editing, teacher, lesson) {
           prepMinutes: '', method: r.method || '', risks: r.risks, prepNotes: r.prepNotes || '', sets: Number(r.sets) || '' } });
         r.practicalId = p.id;
       }
+      const extras = picked.map(l => ({ l, room: S.extras.find(e => e.key === l.key).room }));
+      delete r.extras;
+      if (extras.length) r.groupId = r.groupId || 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const saved = await call('saveRequest', { request: r });
-      S = null; toast(status === 'draft' ? 'Draft saved' : editing && editing.status !== 'draft' ? 'Changes sent — the technicians can see what changed' : saved.status === 'submitted' ? 'Sent — waiting for the technicians to approve it' : 'Booked'); await reload(); go(session.me.role === 'teacher' ? '#/home' : '#/requests');
+      // the same order for each other lesson ticked: its own request, linked by groupId
+      const failed = [];
+      for (const { l, room } of extras) {
+        const c = { teacher: r.teacher, practicalId: r.practicalId, title: r.title, sets: r.sets, kit: r.kit, notes: r.notes, method: r.method, risks: r.risks, activities: r.activities, prepNotes: r.prepNotes,
+          groupId: r.groupId, status, prep: 0, date: l.date, start: l.start, end: l.end, class: l.class, grade: l.grade, subject: l.subject, room, timetabledRoom: l.room, lateChoice: '' };
+        try { await call('saveRequest', { request: c }); } catch (e) { failed.push(`${nice(l.date)} ${l.start} (${e.message})`); }
+      }
+      const n = extras.length - failed.length, more = n ? ` + ${n} more lesson${n > 1 ? 's' : ''}` : '';
+      S = null; toast(status === 'draft' ? 'Draft saved' + more : editing && editing.status !== 'draft' ? 'Changes sent — the technicians can see what changed' + more : (saved.status === 'submitted' ? 'Sent — waiting for the technicians to approve it' : 'Booked') + more);
+      if (failed.length) toast('Could not book: ' + failed.join(', '), 'bad');
+      await reload(); go(session.me.role === 'teacher' ? '#/home' : '#/requests');
     } catch (e) { toast(e.message === 'locked' ? 'The technicians have already started preparing it — talk to them to change it.' : 'Could not save: ' + e.message, 'bad'); }
   }
 }
 const round = n => Math.round(n * 100) / 100;
+
+/* ---------------- the same order for other lessons ---------------- */
+/** The teacher's lessons that could take a copy of this order: other sections of the grade (within two weeks either way),
+ *  the next lessons with the same class (a practical that runs on), and every other lesson in the next four weeks. */
+function extraLessons(S) {
+  S.extras = Array.isArray(S.extras) ? S.extras : [];
+  const today = iso(new Date()), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  const g = Number(S.grade || gradeOf(S.class)), base = parse(S.date), days = d => Math.round((parse(d) - base) / 864e5);
+  const all = upcomingLessons(db, S.teacher, 4).filter(l => !(l.date === S.date && l.start === S.start) && !(l.date === today && min(l.start) <= nowMin))
+    .map(l => ({ ...l, key: l.date + '|' + l.start, late: isLate(l.date, db.settings), orders: ordersFor(S.teacher, l.date, l.start).filter(o => o.id !== S.id && o.status !== 'draft') }));
+  all.forEach(l => { l.inLab = isLabRoom(db, l.room);
+    const labs = l.inLab ? [] : labStatus(db, l.date, l.start, l.end); l.labs = labs;
+    const same = labs.find(x => x.room === S.room && x.state === 'free');
+    l.autoRoom = l.inLab ? l.room : (same || labs.find(x => x.state === 'free') || labs.find(x => x.state === 'lesson') || { room: l.room }).room; });
+  const sections = all.filter(l => l.class !== S.class && Number(l.grade || gradeOf(l.class)) === g && (!S.subject || l.subject === S.subject) && Math.abs(days(l.date)) <= 14);
+  const cont = all.filter(l => l.class === S.class && days(l.date) >= 0 && days(l.date) <= 14);
+  const other = all.filter(l => !sections.includes(l) && !cont.includes(l));
+  return { all, sections, cont, other };
+}
+function xGroup(title, list, empty) {
+  if (!list.length) return empty ? `<div class="xgroup">${title ? `<h3>${title}</h3>` : ''}<p class="muted small" style="margin:0">${esc(empty)}</p></div>` : '';
+  return `<div class="xgroup">${title ? `<h3>${title}</h3>` : ''}${list.map(l => { const e = S.extras.find(x => x.key === l.key);
+    return `<label class="xrow${e ? ' on' : ''}"><input type="checkbox" data-extra="${esc(l.key)}"${e ? ' checked' : ''}>
+      <span class="xw"><b>${esc(nice(l.date))} · ${esc(l.start)}–${esc(l.end)}</b> · ${esc(l.class)} · ${esc(roomName(db, l.room))}${l.inLab ? '' : ' (classroom)'}</span>
+      ${l.late ? `<span class="pill st-submitted" title="Past the booking deadline (${esc(nice(dl(l.date)))})">Late — waits for approval</span>` : ''}
+      ${l.orders.length ? `<span class="pill warn" title="${esc(l.orders.map(o => o.title).join(', '))}">Already ordered: ${esc(l.orders[0].title)}${l.orders.length > 1 ? ' +' + (l.orders.length - 1) : ''}</span>` : ''}
+      ${e && !l.inLab ? `<select data-xroom="${esc(l.key)}" aria-label="Lab for ${esc(nice(l.date))} ${esc(l.start)}">${l.labs.map(x => `<option value="${esc(x.room)}"${x.room === e.room ? ' selected' : ''}${x.state === 'practical' ? ' disabled' : ''}>${esc(x.room)} · ${esc({ free: 'free', lesson: 'lesson there', practical: 'practical booked' }[x.state])}</option>`).join('')}<option value="${esc(l.room)}"${e.room === l.room ? ' selected' : ''}>Stay in ${esc(l.room)}</option></select>` : ''}
+    </label>`; }).join('')}</div>`;
+}

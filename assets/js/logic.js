@@ -147,6 +147,10 @@ export const canPostpone = r => ['submitted', 'accepted', 'in_progress', 'ready'
 const at = (date, start) => date + ' ' + start;
 const nowAt = now => iso(now) + ' ' + fmtMin(now.getHours() * 60 + now.getMinutes());
 
+/** The other lessons the same order was booked for (one order used for several sections, or run over several lessons). */
+export const linkedOf = (db, r) => !r.groupId ? [] : db.requests.filter(o => o.id !== r.id && o.groupId === r.groupId && !['cancelled', 'rejected'].includes(o.status))
+  .sort((a, b) => at(a.date, a.start).localeCompare(at(b.date, b.start)));
+
 /** The request as it should be stored when `me` saves `r` (a new one, or a change to `ex`). Throws if the rules don't allow it. */
 export function ruleSave(ex, r, me, settings, now = new Date()) {
   const staff = me.role !== 'teacher';
