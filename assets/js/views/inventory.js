@@ -3,7 +3,7 @@ import { esc, totalStock, roomName, toCSV, iso, monday, addDays, clashes, nice, 
 import { $, modal, closeModal, toast, promptBox, confirmBox, iconImg, download, safetyLinks, hazcardModal } from '../ui.js';
 import { reload, setPane } from '../app.js';
 
-const st = { list: 'Equipment', q: '', room: '', low: false, order: false, week: false, check: false, safety: false, view: 'list', where: true, limit: 150, sel: null, selRoom: null, sort: 'name', dir: 1 };
+const st = { list: 'Equipment', q: '', room: '', low: false, order: false, week: false, check: false, safety: false, view: 'list', where: true, limit: 150, sel: null, selRoom: null, sort: 'name', dir: 1, filters: false };
 const LISTS = ['Equipment', 'Chemicals', 'Consumables', 'Microscope slides', 'Temporary', 'Stationery', 'Models', 'Documents'];
 const REASONS = ['Broken', 'Lost', 'Used up', 'New stock arrived', 'Stocktake correction', 'Moved to another room'];
 const isOrder = i => i.orderRequired === true || i.orderRequired === 'TRUE';
@@ -75,6 +75,7 @@ export async function render(el, _rest, params) {
       ${anySupplier ? `<td>${esc(i.supplier || '')}${i.ref ? ` <span class="muted">${esc(i.ref)}</span>` : ''}</td>` : ''}
     </tr>`; };
 
+  const nFilt = (st.room ? 1 : 0) + ['low', 'order', 'week'].filter(k => st[k]).length;
   el.innerHTML = `<div class="page wide">
     <header class="page-head"><div><h1 class="h1">Inventory</h1><p class="lede">${db.inventory.length.toLocaleString('en-GB')} records in ${LISTS.length} lists. Bookings are checked against these numbers.${canEdit ? '' : ' <strong>View only</strong> — tell the technicians if something is wrong or missing.'}</p></div>
       <div class="row gap wrap">${canEdit ? '<button class="btn pri" id="add">+ Add item</button>' : ''}<button class="btn" id="exp">Export CSV</button><button class="btn" id="safetyRep" title="Every chemical with its hazcard and SDS — for a health and safety check">Safety report</button>${canEdit ? '<button class="btn" id="log">Change log</button>' : ''}</div></header>
@@ -87,25 +88,26 @@ export async function render(el, _rest, params) {
     </div>
     <div class="tabs" role="tablist">${LISTS.map(l => `<button role="tab" aria-selected="${!st.q && st.list === l}" data-list="${esc(l)}">${esc(l)} <span class="muted">${db.inventory.filter(i => i.list === l).length}</span></button>`).join('')}</div>
     <div class="inv">
-      <aside class="card inv-filter pane-l" aria-label="Filters">
-        <div class="kicker">Room</div>
-        <div class="roomlist"><button data-room="" aria-pressed="${!st.room}"><span>All rooms</span><span>${scope.length}</span></button>
-          ${rooms.map(r => [r, roomCount(r.room)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<button data-room="${esc(r.room)}" aria-pressed="${st.room === r.room}"><span>${esc(r.name)}</span><span>${n}</span></button>`).join('')}</div>
-        <div class="kicker">Show only</div>
-        <div class="stack" style="gap:6px">
-          <label class="check"><input type="checkbox" data-only="low" ${st.low ? 'checked' : ''}> Below minimum</label>
-          <label class="check"><input type="checkbox" data-only="order" ${st.order ? 'checked' : ''}> Order required</label>
-          <label class="check"><input type="checkbox" data-only="week" ${st.week ? 'checked' : ''}> Booked this week</label>
-        </div>
-      </aside>
       <section class="card inv-list">
         <div class="inv-tools">
           <input id="q" type="search" placeholder="Search name, size, supplier, ref…" value="${esc(st.q)}" aria-label="Search the inventory">
           <span class="count">${st.safety ? 'Missing hazcard / SDS · ' : st.q ? '' : esc(st.list) + ' · '}<strong>${items.length}</strong> item${items.length === 1 ? '' : 's'} in ${roomsUsed.size} room${roomsUsed.size === 1 ? '' : 's'}${st.room ? ' · ' + esc(roomName(db, st.room)) + ` <button class="linkbtn" data-room="">clear</button>` : ''}</span>
           <span class="grow"></span>
+          <button class="btn small${st.filters ? ' on' : ''}" id="filt" aria-expanded="${!!st.filters}" aria-controls="invf">Filters${nFilt ? ` <span class="pill ok">${nFilt}</span>` : ''} ${st.filters ? '▴' : '▾'}</button>
           <label class="switch"><input type="checkbox" id="where" ${st.where ? 'checked' : ''}><span>Cabinet</span></label>
           <div class="seg" role="group" aria-label="View"><button data-view="list" aria-pressed="${st.view === 'list'}">Table</button><button data-view="pics" aria-pressed="${st.view === 'pics'}">Pictures</button></div>
         </div>
+        ${st.filters ? `<div class="inv-filter" id="invf" aria-label="Filters">
+          <div class="fgroup"><span class="kicker">Room</span>
+            <div class="roomlist"><button data-room="" aria-pressed="${!st.room}"><span>All rooms</span><span>${scope.length}</span></button>
+            ${rooms.map(r => [r, roomCount(r.room)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<button data-room="${esc(r.room)}" aria-pressed="${st.room === r.room}"><span>${esc(r.name)}</span><span>${n}</span></button>`).join('')}</div></div>
+          <div class="fgroup"><span class="kicker">Show only</span>
+            <div class="row gap wrap">
+              <label class="check"><input type="checkbox" data-only="low" ${st.low ? 'checked' : ''}> Below minimum</label>
+              <label class="check"><input type="checkbox" data-only="order" ${st.order ? 'checked' : ''}> Order required</label>
+              <label class="check"><input type="checkbox" data-only="week" ${st.week ? 'checked' : ''}> Booked this week</label>
+            </div></div>
+        </div>` : ''}
         ${st.view === 'pics' ? `<div class="grid-pics">${shown.map(i => `<button class="pic" data-item="${esc(i.id)}"><span class="pimg${i.icon || i.photo ? '' : ' none'}">${i.icon || i.photo ? iconImg(i, 56) : 'No picture yet'}</span><strong>${esc(i.name)}${i.size ? ' · ' + esc(i.size) : ''}</strong><span class="muted xs">${esc(totalStock(i))} · ${Object.keys(i.rooms).filter(r => Number(i.rooms[r]) > 0).map(r => esc(roomName(db, r))).join(', ')}</span></button>`).join('')}</div>`
         : `<div class="sheet-wrap"><table class="grid"><thead><tr><th class="c-n">#</th>${th('name', 'Item', 'c-item')}${anySize ? th('size', 'Size') : ''}${mixed ? th('list', 'List') : ''}${th('category', 'Category')}${st.room ? th('here', 'Qty · Room') : '<th>Qty · Room</th>'}${st.where ? '<th>Cabinet</th>' : ''}${canEdit ? '<th>Adjust</th>' : ''}${th('total', 'Total', 'c-num')}${th('min', 'Min', 'c-num')}${th('status', 'Status')}${anySafety ? '<th>Safety</th>' : ''}${anySupplier ? th('supplier', 'Supplier · Ref') : ''}</tr></thead>
           <tbody>${shown.map((i, n) => row(i, n + 1)).join('') || `<tr><td colspan="12" class="empty">Nothing matches.</td></tr>`}</tbody></table></div>`}
@@ -117,6 +119,7 @@ export async function render(el, _rest, params) {
 
   const rr = () => render(el, _rest, params);
   $('#q').oninput = e => { st.q = e.target.value; st.limit = 150; const p = e.target.selectionStart; render(el, _rest, params).then(() => { const i = $('#q'); i.focus(); i.setSelectionRange(p, p); }); };
+  $('#filt').onclick = () => { st.filters = !st.filters; rr(); };
   $('#where').onchange = e => { st.where = e.target.checked; rr(); };
   el.querySelectorAll('[data-room]').forEach(b => b.onclick = () => { st.room = b.dataset.room; rr(); });
   el.querySelectorAll('[data-only]').forEach(b => b.onchange = () => { st[b.dataset.only] = b.checked; rr(); });
