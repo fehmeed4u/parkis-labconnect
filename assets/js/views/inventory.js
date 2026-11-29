@@ -53,7 +53,7 @@ export async function render(el, _rest, params) {
   const posCell = (i, r) => { const pos = i.storage[r] || ''; const bad = pos && /^\d+\.\d+/.test(pos) && roomDigits(r) && !pos.startsWith(roomDigits(r));
     return `${esc(pos) || '<span class="muted">—</span>'}${bad ? ` <span class="warn-t" title="Position says ${esc(pos.match(/^\d+\.\d+/)[0])} — please check">!</span>` : ''}`; };
   const th = (k, label, cls = '') => `<th class="${cls}"><button data-sort="${k}" aria-label="Sort by ${esc(label)}">${esc(label)}${st.sort === k ? `<span class="arr">${st.dir > 0 ? '▲' : '▼'}</span>` : ''}</button></th>`;
-  const safetyCell = i => `${i.hazcards.length ? `<span class="pill danger" title="CLEAPSS Hazcard">${esc(i.hazcards.join(', '))}</span> ` : ''}${i.sds ? `<a class="pill sds-pill" href="${esc(i.sds)}" target="_blank" rel="noopener">SDS</a>` : ''}${safetyGap(i) === 'none' ? '<span class="bad-t small">none</span>' : ''}`;
+  const safetyCell = i => `${i.hazcards.length ? `<span class="pill danger" title="CLEAPSS Hazcard">${esc(i.hazcards.join(', '))}</span> ` : ''}${i.sds ? `<a data-sds="${esc(i.sds)}" data-sds-name="${esc(i.name)}" class="pill sds-pill" href="${esc(i.sds)}" target="_blank" rel="noopener">SDS</a>` : ''}${safetyGap(i) === 'none' ? '<span class="bad-t small">none</span>' : ''}`;
   const anySafety = shown.some(i => i.hazcards.length || i.sds || safetyGap(i));
   const anySupplier = shown.some(i => i.supplier || i.ref);
   const anySize = shown.some(i => i.size);

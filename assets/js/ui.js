@@ -59,12 +59,26 @@ export function hazcardModal(cards, headline, doneLabel = 'I’ve read these', u
     const d = modal('', { wide: true, onClose: () => res(false) }); draw(d);
   });
 }
+/** Shows a safety data sheet inside the page, like a hazcard, instead of in a new tab. */
+export function sdsModal(url, name = '') {
+  const src = String(url).replace(/(drive\.google\.com\/file\/d\/[^/]+)\/(view|edit)[^#]*/, '$1/preview');
+  modal(`<div class="row between" style="align-items:flex-start"><div><div class="kicker">Safety data sheet</div>
+    <h2 class="h2" style="margin-top:4px">${esc(name || 'Safety data sheet')}</h2></div><button class="icon-btn b" data-close aria-label="Close">×</button></div>
+    <iframe class="hazframe" src="${esc(src)}" title="Safety data sheet${name ? ' · ' + esc(name) : ''}"></iframe>
+    <div class="row between"><span class="muted xs">If the sheet doesn’t show, <a href="${esc(url)}" target="_blank" rel="noopener">open it in a new tab ↗</a></span>
+    <button class="btn pri" data-close>Close</button></div>`, { wide: true });
+}
+// Any SDS link opens in the box. Ctrl / ⌘ / middle-click still opens a new tab.
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[data-sds]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+  e.preventDefault(); e.stopPropagation(); sdsModal(a.dataset.sds, a.dataset.sdsName || '');
+}, true);
 const shortTitle = t => String(t).split(/ and | & |, /)[0];
 
 /** Hazcard chips (click to read) and the SDS link for one inventory item. `staff` also shows "check this SDS" notes. */
 export function safetyLinks(i, staff = false) {
   const hz = (i.hazcards || []).map(c => `<button type="button" class="chip hz" data-hz="${esc(c)}">Hazcard ${esc(c)}</button>`).join('');
-  const sds = i.sds ? `<a class="chip sds" href="${esc(i.sds)}" target="_blank" rel="noopener">Safety data sheet ↗</a>` : '';
+  const sds = i.sds ? `<a data-sds="${esc(i.sds)}" data-sds-name="${esc(i.name)}" class="chip sds" href="${esc(i.sds)}" target="_blank" rel="noopener">Safety data sheet</a>` : '';
   const missing = !hz && !sds ? '<span class="pill st-rejected">No hazcard or SDS yet</span>' : !sds && i.list === 'Chemicals' ? '<span class="muted small">No SDS yet</span>' : '';
   const check = staff && /^Close match/.test(i.sdsNote || '') ? `<div class="note warn small">${esc(i.sdsNote)}. <button type="button" class="linkbtn" data-sds-ok="${esc(i.id)}">It’s right</button></div>` : '';
   return `<div class="chips safety">${hz}${sds}${missing}</div>${check}`;
