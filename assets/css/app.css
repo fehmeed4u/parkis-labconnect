@@ -725,3 +725,11 @@ button.opt:hover { border-color: var(--pri); background: var(--pri-soft); }
 .ai-help > div { flex: 1 1 280px; } .ai-help .muted { color: inherit; opacity: .85; }
 .ai-help .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .tbl.risk.pick th:first-child { width: 32px; }
+
+/* "Use this order for other lessons too" — collapsed by default */
+.xcard > summary { list-style: none; cursor: pointer; align-items: center; }
+.xcard > summary::-webkit-details-marker { display: none; }
+.xcard > summary .h2::before { content: '▸'; display: inline-block; width: 1.1em; transition: transform .15s; }
+.xcard[open] > summary .h2::before { transform: rotate(90deg); }
+.xcard[open] .xhint { display: none; }
+.xcard:not([open]) { gap: 0; }

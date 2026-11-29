@@ -330,13 +330,13 @@ function form(el, q, editing, teacher, lesson) {
             <button type="button" class="labrow${S.room === S.timetabledRoom ? ' on' : ''}" data-lab="${esc(S.timetabledRoom)}"><strong>${esc(S.timetabledRoom)}</strong><span class="muted small">Stay in the classroom</span><span class="pill">Demo / no wet work</span><span></span></button></div>
           <p class="muted small">Free: book it. Lesson, no practical: ask that teacher to swap rooms. Practical booked: not available.</p></section>` : ''}
 
-        <section class="card stack" aria-labelledby="xh"><div class="row between wrap"><h2 class="h2" id="xh">Use this order for other lessons too</h2>${picked.length ? `<span class="pill ok">${picked.length} more lesson${picked.length > 1 ? 's' : ''}</span>` : ''}</div>
+        <details class="card stack xcard" id="xcard"${S.xOpen || picked.length || linked.length ? ' open' : ''}><summary class="row between wrap"><h2 class="h2" id="xh">Use this order for other lessons too</h2><span class="row gap">${picked.length ? `<span class="pill ok">${picked.length} more lesson${picked.length > 1 ? 's' : ''}</span>` : ''}<span class="muted small xhint">Other sections or the next lessons</span></span></summary>
           <p class="muted small" style="margin:0">Tick your other sections of this class, or the next lessons if the practical runs over more than one lesson. Each lesson gets its own copy of this order — same practical, equipment, method and risk assessment — and you can change, postpone or cancel each one on its own later.</p>
           ${linked.length ? `<div class="note link">Already booked with this order: ${linked.map(o => `${esc(nice(o.date))} ${esc(o.start)} · ${esc(o.class)}`).join('; ')}. Changes here only change this lesson.</div>` : ''}
           ${xGroup(`Other sections of Grade ${esc(S.grade || gradeOf(S.class))} ${esc(S.subject || '')}`, X.sections, 'No other sections of this grade in the next few weeks.')}
           ${xGroup(`Carry on with ${esc(S.class)} (more than one lesson)`, X.cont, 'No more lessons with this class in the next two weeks.')}
           ${X.other.length ? `<details${X.other.some(l => S.extras.some(e => e.key === l.key)) ? ' open' : ''}><summary class="small strong" style="cursor:pointer">All my other lessons in the next 4 weeks (${X.other.length})</summary>${xGroup('', X.other, '')}</details>` : ''}
-        </section>
+        </details>
 
         <section class="card stack">
           <div class="row between wrap"><h2 class="h2">Practical and equipment</h2>${!editing ? `<a class="small" href="#/library?${new URLSearchParams({ order: orderLink(q, { mode: null, practical: null }).slice(1), grade: S.grade || gradeOf(S.class) || '' })}">Pick from the library instead</a>` : ''}</div>
@@ -408,6 +408,7 @@ function form(el, q, editing, teacher, lesson) {
     el.querySelectorAll('[data-risk]').forEach(x => { const r = S.risks[Number(x.dataset.risk)]; if (r[x.dataset.f] !== x.value) { r[x.dataset.f] = x.value; r.edited = true; } }); };
   const rerender = () => { sync(); form(el, q, editing, teacher, lesson); };
   el.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { S.room = b.dataset.lab; rerender(); });
+  const xc = $('#xcard'); if (xc) xc.ontoggle = () => { S.xOpen = xc.open; };
   el.querySelectorAll('[data-extra]').forEach(c => c.onchange = () => { const l = X.all.find(x => x.key === c.dataset.extra);
     S.extras = S.extras.filter(e => e.key !== l.key); if (c.checked) S.extras.push({ key: l.key, room: l.autoRoom }); rerender(); });
   el.querySelectorAll('[data-xroom]').forEach(s => s.onchange = () => { const e = S.extras.find(x => x.key === s.dataset.xroom); if (e) e.room = s.value; });
