@@ -738,3 +738,4 @@ button.opt:hover { border-color: var(--pri); background: var(--pri-soft); }
 .xcard[open] > summary .h2::before { transform: rotate(90deg); }
 .xcard[open] .xhint { display: none; }
 .xcard:not([open]) { gap: 0; }
+.noscript { padding: 20px; }

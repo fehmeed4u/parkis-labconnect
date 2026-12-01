@@ -319,7 +319,7 @@ function form(el, q, editing, teacher, lesson) {
     ${!late && !editing ? `<div class="note ok">On time — booked as soon as you send it. Technicians need ${db.settings.leadDays} working days. You can change or cancel it until they start preparing.</div>` : ''}
 
     <div class="cols">
-      <form class="main-col" id="of" onsubmit="return false">
+      <form class="main-col" id="of">
         ${lessonCard(S, editing ? new URLSearchParams({ id: editing.id }) : q, S.teacher, editing)}
         ${inClassroom ? `<section class="card stack"><h2 class="h2">Pick a lab</h2>
           <div class="note warn">This lesson is in <strong>${esc(roomName(db, S.timetabledRoom))}</strong>, a classroom. Choose a lab for the practical:</div>

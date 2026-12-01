@@ -127,3 +127,6 @@ function addPasswordToggles(root) {
 // Hide every password again when its form is sent, so the browser saves it as a password.
 document.addEventListener('submit', e => e.target.querySelectorAll?.('input[data-pw]').forEach(i => { i.type = 'password'; const b = i.parentElement.querySelector('.pw-eye'); if (b) { b.textContent = 'Show'; b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Show password'); } }), true);
 new MutationObserver(() => addPasswordToggles(document)).observe(document.documentElement, { childList: true, subtree: true });
+
+// The order form is never submitted by the browser (Enter in a field must not reload the page); done here, not with an inline onsubmit, so the CSP needs no inline scripts.
+document.addEventListener('submit', e => { if (e.target.id === 'of') e.preventDefault(); });
