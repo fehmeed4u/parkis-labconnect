@@ -397,6 +397,7 @@ button.stat.on { border-color: var(--pri); background: var(--pri-soft); }
 .job.sel { outline: 2px solid var(--ink); outline-offset: -2px; }
 .jt { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .js { opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jteach { font-style: italic; }
 .jr { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 500; }
 .jr i { font-style: normal; font-weight: 800; background: #fff; color: var(--red); border-radius: 50%; width: 14px; height: 14px; display: inline-grid; place-items: center; font-size: 10px; flex: none; }
 .todayrow { display: flex; gap: 8px; align-items: center; text-align: left; border: 0; background: var(--tl); color: var(--tl-ink); border-radius: 5px; padding: 6px 8px; cursor: pointer; min-height: 36px; font-family: inherit; }

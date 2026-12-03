@@ -22,9 +22,9 @@ export async function render(el) {
   const slots = []; for (let t = dayStart; t < dayEnd; t += 30) slots.push(t);
   const slotOf = s => Math.max(0, Math.round((min(s) - dayStart) / 30));
   const span = j => Math.max(1, slotOf(j.end) - slotOf(j.start));
-  const label = j => `${j.title}, G${gradeOf(j.class)} ${j.subject}, ${nice(j.date)} ${j.start}, ${j.room}, ${NAMES[j.p]}${j.flag ? ', ' + j.flag : ''}${j.warn ? ', needs attention' : ''}`;
+  const label = j => `${j.title}, G${gradeOf(j.class)} ${j.subject}, ${nice(j.date)} ${j.start}, ${j.room}${j.teacher ? ', ' + j.teacher : ''}, ${NAMES[j.p]}${j.flag ? ', ' + j.flag : ''}${j.warn ? ', needs attention' : ''}`;
   const card = (j, pos, cls = 'job') => `<button class="${cls} p${j.p}${j.late && j.p === 'w' ? ' late' : ''}${L === 'sidebar' && st.sel === j.id ? ' sel' : ''}" style="${pos}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}" title="${esc(j.title)}">
-      <span class="jt">${esc(j.title)}</span><span class="js">G${esc(gradeOf(j.class))} · ${esc(j.subject)}</span>
+      <span class="jt">${esc(j.title)}</span><span class="js">G${esc(gradeOf(j.class))} · ${esc(j.subject)}</span>${j.teacher ? `<span class="js jteach">${esc(j.teacher)}</span>` : ''}
       <span class="jr"><span>${esc(j.room)}</span>${j.warn ? '<i aria-hidden="true">!</i>' : ''}</span></button>`;
 
   // lanes so overlapping jobs sit side by side
@@ -61,12 +61,12 @@ export async function render(el) {
   if (L === 'today') {
     const td = dates.includes(iso(new Date())) ? iso(new Date()) : dates[0];
     const list = jobs.filter(j => j.date === td).sort((a, b) => min(a.start) - min(b.start));
-    body = `<div class="cols"><aside class="card side-col" style="flex-basis:300px;max-width:340px;gap:8px;padding:16px"><h2 class="h2" style="margin-bottom:6px">${esc(nice(td))}</h2>${list.map(j => `<button class="todayrow p${j.p}${j.late && j.p === 'w' ? ' late' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><b>${esc(j.start)}</b><span><strong>${esc(j.title)}</strong><span class="small">G${esc(gradeOf(j.class))} · ${esc(j.subject)} · ${esc(j.room)}</span></span></button>`).join('') || '<p class="muted">Nothing today.</p>'}</aside>${grid()}</div>`;
+    body = `<div class="cols"><aside class="card side-col" style="flex-basis:300px;max-width:340px;gap:8px;padding:16px"><h2 class="h2" style="margin-bottom:6px">${esc(nice(td))}</h2>${list.map(j => `<button class="todayrow p${j.p}${j.late && j.p === 'w' ? ' late' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><b>${esc(j.start)}</b><span><strong>${esc(j.title)}</strong><span class="small">G${esc(gradeOf(j.class))} · ${esc(j.subject)} · ${esc(j.room)}${j.teacher ? ' · ' + esc(j.teacher) : ''}</span></span></button>`).join('') || '<p class="muted">Nothing today.</p>'}</aside>${grid()}</div>`;
   }
   if (L === 'columns') {
     body = `<div class="chips">${[-1, 0, 1, 2, 3, 4].map(d => `<button class="chip${st.colDay === d ? ' on' : ''}" data-cd="${d}">${d < 0 ? 'All week' : head(d)}</button>`).join('')}</div>
     <div class="kcols">${KEYS.map(k => { const l = jobs.filter(j => j.k === k && (st.colDay < 0 || j.day === st.colDay)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-      return `<section class="kcol k${k}" aria-label="${NAMES[k]}"><div class="kh"><i class="dot" aria-hidden="true"></i><span>${NAMES[k]}</span><strong>${l.length}</strong></div>${l.map(j => `<button class="kcard${j.late && j.p === 'w' ? ' late' : ''}${j.p === 'x' ? ' x' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><strong>${esc(j.title)}</strong><span class="small muted">G${esc(gradeOf(j.class))} · ${esc(j.subject)}</span><span class="row between small"><b>${esc(DAYS[j.day])} ${esc(j.start)}</b><b>${esc(j.room)}</b></span></button>`).join('')}</section>`; }).join('')}</div>`;
+      return `<section class="kcol k${k}" aria-label="${NAMES[k]}"><div class="kh"><i class="dot" aria-hidden="true"></i><span>${NAMES[k]}</span><strong>${l.length}</strong></div>${l.map(j => `<button class="kcard${j.late && j.p === 'w' ? ' late' : ''}${j.p === 'x' ? ' x' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><strong>${esc(j.title)}</strong><span class="small muted">G${esc(gradeOf(j.class))} · ${esc(j.subject)}${j.teacher ? ' · ' + esc(j.teacher) : ''}</span><span class="row between small"><b>${esc(DAYS[j.day])} ${esc(j.start)}</b><b>${esc(j.room)}</b></span></button>`).join('')}</section>`; }).join('')}</div>`;
   }
   if (L === 'labs') {
     const rooms = labRooms(db).map(l => l.room); const extra = [...new Set(jobs.filter(j => j.day === st.labDay && !rooms.includes(j.room)).map(j => j.room))]; const all = rooms.concat(extra);
