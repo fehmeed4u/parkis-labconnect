@@ -100,7 +100,7 @@ export async function render(el, _rest, params) {
         ${st.filters ? `<div class="inv-filter" id="invf" aria-label="Filters">
           <div class="fgroup"><span class="kicker">Room</span>
             <div class="roomlist"><button data-room="" aria-pressed="${!st.room}"><span>All rooms</span><span>${scope.length}</span></button>
-            ${rooms.map(r => [r, roomCount(r.room)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<button data-room="${esc(r.room)}" aria-pressed="${st.room === r.room}"><span>${esc(r.name)}</span><span>${n}</span></button>`).join('')}</div></div>
+            ${(gs => gs.map(([bl, rs]) => (gs.length > 1 ? `<span class="kicker bldk">${esc(bl)} building</span>` : '') + rs.map(r => [r, roomCount(r.room)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<button data-room="${esc(r.room)}" aria-pressed="${st.room === r.room}"><span>${esc(r.name)}</span><span>${n}</span></button>`).join('')).join(''))(byBuilding(rooms))}</div></div>
           <div class="fgroup"><span class="kicker">Show only</span>
             <div class="row gap wrap">
               <label class="check"><input type="checkbox" data-only="low" ${st.low ? 'checked' : ''}> Below minimum</label>
@@ -153,6 +153,43 @@ function history(i) {
   return `<div class="kicker">History</div>${h.length ? `<ul class="histlist">${h.map(l => `<li>${l.change > 0 ? '+' : '−'}${Math.abs(l.change)} ${esc(String(l.reason || '').toLowerCase())} · ${esc(roomName(db, l.room))} · [${esc(l.by)}] · ${esc(new Date(l.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}</li>`).join('')}</ul>` : '<p class="muted xs">No changes recorded yet.</p>'}`;
 }
 
+/* ---------- rooms and buildings ---------- */
+const stockRooms = () => db.labs.filter(l => l.type !== 'classroom');
+const buildingsOf = () => [...new Set(db.labs.map(l => l.building || 'Current'))];
+/** Rooms grouped by building, current building first: [[building, rooms], …]. */
+const byBuilding = rooms => { const out = []; rooms.forEach(r => { const b = r.building || 'Current'; let g = out.find(x => x[0] === b); if (!g) out.push(g = [b, []]); g[1].push(r); }); return out; };
+const ROOM_TYPES = [['lab', 'Lab — teachers can book practicals here'], ['store', 'Prep room or store']];
+const roomFields = () => `<div class="grid2 newroom">
+  <label class="fld">Room code<input name="nr_room" placeholder="e.g. N2.05" autocomplete="off"></label>
+  <label class="fld">Name<input name="nr_name" placeholder="e.g. Chem lab 2" autocomplete="off"></label>
+  <label class="fld">Building<input name="nr_building" list="bldlist" placeholder="e.g. New building" value="${esc(buildingsOf().slice(-1)[0] || '')}" autocomplete="off"><datalist id="bldlist">${buildingsOf().map(b => `<option value="${esc(b)}">`).join('')}</datalist></label>
+  <label class="fld">Type<select name="nr_type">${ROOM_TYPES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select></label></div>`;
+const ROOM_ERR = { room_exists: 'There is already a room with that code.', room_code_needed: 'Give the room a code, e.g. N2.05.', forbidden: 'Only technicians and the HOD can add rooms.' };
+/** Read the new-room fields inside `root`, add the room, and return it (or null). */
+async function addRoomFrom(root) {
+  const v = k => (root.querySelector(`[name="nr_${k}"]`) || {}).value || '';
+  try { const row = await call('addRoom', { room: { room: v('room').trim(), name: v('name').trim(), building: v('building').trim(), type: v('type') } });
+    if (!db.labs.some(l => l.room === row.room)) db.labs.push(row); toast(`Added ${row.name}`); return row; }
+  catch (e) { toast(ROOM_ERR[e.message] || e.message, 'bad'); return null; }
+}
+
+/* ---------- hazcards suggested from the hazcard list (and from the same chemical already in the inventory) ---------- */
+const norm = x => String(x || '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\b\d+([.,]\d+)?\s*(m|mol|%|g|kg|ml|l|mm)\b/g, ' ').replace(/\b(solid|solution|powder|anhydrous|crystals?|pellets?|granules?|hydrated|aqueous|dilute|concentrated|conc|lab grade|pure)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+export function suggestHazcards(name, altNames = '', selfId = '') {
+  const names = [name].concat(String(altNames).split(/\s*;\s*/)).map(norm).filter(x => x.length >= 3);
+  if (!names.length) return [];
+  const out = new Map();
+  db.inventory.forEach(it => { if (it.id === selfId || !(it.hazcards || []).length) return;
+    if (names.includes(norm(it.name)) || String(it.altNames || '').split(/\s*;\s*/).map(norm).some(a => a && names.includes(a)))
+      it.hazcards.forEach(c => out.set(c, { code: c, why: 'same as ' + it.name + (it.size ? ' ' + it.size : '') })); });
+  (db.hazcards || []).concat((db.riskcards || []).filter(c => !(db.hazcards || []).some(h => h.code === c.code))).forEach(h => {
+    const t = norm(h.title); if (!t || out.has(h.code)) return;
+    const parts = t.split(/\s+(?:and|or)\s+|,/).map(x => x.trim()).filter(x => x.length >= 3);
+    if (names.some(n => parts.some(pt => n === pt || (pt.length >= 5 && (n.startsWith(pt + ' ') || n.endsWith(' ' + pt)))))) out.set(h.code, { code: h.code, why: h.title }); });
+  return [...out.values()].slice(0, 6);
+}
+const hzTitle = c => ((db.hazcards || []).find(h => h.code === c) || (db.riskcards || []).find(h => h.code === c) || {}).title || '';
+
 /** Hazcards and SDS for a chemical (or any item that has a hazcard). */
 function safetyBlock(i, staff) {
   if (i.list !== 'Chemicals' && !(i.hazcards || []).length && !i.sds) return '';
@@ -184,7 +221,7 @@ function editPanel(i) {
     <div class="grid2" style="grid-template-columns:1fr 1fr">
       <label class="fld">Quantity<input name="qty" type="number" min="0" value="${esc(r ? (i.rooms[r] ?? 0) : '')}" ${r ? '' : 'disabled'}></label>
       <label class="fld">Minimum<input name="min" type="number" min="0" value="${esc(i.min ?? '')}" placeholder="all rooms"></label>
-      <label class="fld">Room<select name="room">${rooms.map(x => `<option value="${esc(x.room)}"${x.room === r ? ' selected' : ''}>${esc(x.name)}${i.rooms[x.room] !== undefined ? '' : ' (new)'}</option>`).join('')}</select></label>
+      <label class="fld">Room<select name="room">${byBuilding(rooms).map(([bl, rs]) => `<optgroup label="${esc(bl)} building">${rs.map(x => `<option value="${esc(x.room)}"${x.room === r ? ' selected' : ''}>${esc(x.name)}${i.rooms[x.room] !== undefined ? '' : ' (new)'}</option>`).join('')}</optgroup>`).join('')}<option value="__new">+ Add a new room or lab…</option></select></label>
       <label class="fld">Cabinet<input name="pos" value="${esc(r ? i.storage[r] || '' : '')}"></label>
       <label class="fld">Building<select disabled>${buildings.map(b => `<option${b === building ? ' selected' : ''}>${esc(b)} building</option>`).join('')}</select></label>
       <label class="fld">List<select name="list">${LISTS.map(l => `<option${l === i.list ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
@@ -200,7 +237,13 @@ function editPanel(i) {
 
 function wireEdit(el, i) {
   const f = $('#ef', el);
-  f.room.onchange = () => { st.selRoom = f.room.value; render(el); };
+  f.room.onchange = async () => {
+    if (f.room.value !== '__new') { st.selRoom = f.room.value; render(el); return; }
+    f.room.value = st.selRoom || '';
+    const d = modal(`<h2 class="h2">Add a new room or lab</h2><form id="nrf" class="stack">${roomFields()}<p class="muted small">It shows up in every room list straight away. A lab can be booked by teachers at once.</p>
+      <div class="row end gap"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Add room</button></div></form>`);
+    d.querySelector('#nrf').onsubmit = async e => { e.preventDefault(); const row = await addRoomFrom(d); if (!row) return; closeModal(); st.selRoom = row.room; await reload(); };
+  };
   f.onsubmit = async e => {
     e.preventDefault(); const v = Object.fromEntries(new FormData(f)); const r = st.selRoom;
     try {
@@ -217,23 +260,76 @@ function wireEdit(el, i) {
 }
 
 function itemModal(i, isNew) {
-  const rooms = db.labs.filter(l => l.type !== 'classroom');
+  const rooms = stockRooms();
+  const roomRow = r => `<tr><td>${esc(r.name)}</td><td><input class="num" type="number" min="0" name="q_${esc(r.room)}" value="${esc(i.rooms[r.room] ?? '')}" aria-label="Quantity in ${esc(r.name)}"></td><td><input name="p_${esc(r.room)}" value="${esc(i.storage[r.room] || '')}" aria-label="Position in ${esc(r.name)}"></td></tr>`;
+  const groups = byBuilding(rooms);
+  const groupsHtml = groups.map(([bl, rs]) => `${groups.length > 1 ? `<tr class="bld"><th colspan="3">${esc(bl)} building</th></tr>` : ''}${rs.map(roomRow).join('')}`).join('');
+  const groupsList = [...new Set(db.inventory.map(x => x.storageGroup).filter(Boolean))].sort();
   const d = modal(`<form id="itf" class="stack"><div class="row between"><h2 class="h2">${isNew ? 'Add item' : 'Edit item'}</h2><div class="row gap"><button type="button" class="btn" data-close>Cancel</button><button class="btn pri">Save</button></div></div>
     <div class="grid2">
       <label class="fld">Name<input name="name" value="${esc(i.name || '')}" required></label><label class="fld">Size<input name="size" value="${esc(i.size || '')}"></label>
       <label class="fld">List<select name="list">${LISTS.map(l => `<option${l === i.list ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label class="fld">Category<input name="category" value="${esc(i.category || '')}"></label>
-      <label class="fld">Minimum (all rooms)<input name="min" type="number" value="${esc(i.min ?? '')}"></label><label class="fld">Hazcards (e.g. 91A, 47A)<input name="hazcards" value="${esc((i.hazcards || []).join(', '))}"></label>
+      <label class="fld">Minimum (all rooms)<input name="min" type="number" value="${esc(i.min ?? '')}"></label>
       <label class="fld">Supplier<input name="supplier" value="${esc(i.supplier || '')}"></label><label class="fld">Reference<input name="ref" value="${esc(i.ref || '')}"></label>
-      <label class="fld">Photo link (https://…)<input name="photo" value="${esc(i.photo || '')}"></label><label class="fld">Shelf-life / expiry<input name="shelfLife" value="${esc(i.shelfLife || '')}"></label>
-      <label class="fld">Safety data sheet link (SDS)<input name="sds" value="${esc(i.sds || '')}" placeholder="filled in by linkSds, or paste a link"></label>
+      <label class="fld">Photo link (https://…)<input name="photo" value="${esc(i.photo || '')}"></label>
       <label class="fld">Other names (separate with ;)<input name="altNames" value="${esc(i.altNames || '')}" placeholder="e.g. diastase; amylase"></label></div>
       <label class="check"><input type="checkbox" name="orderRequired" ${isOrder(i) ? 'checked' : ''}> Order required</label>
-      <h3 class="h3">Where it is</h3><table class="tbl"><thead><tr><th>Room</th><th>Quantity</th><th>Cabinet / position</th></tr></thead><tbody>
-      ${rooms.map(r => `<tr><td>${esc(r.name)}</td><td><input class="num" type="number" min="0" name="q_${esc(r.room)}" value="${esc(i.rooms[r.room] ?? '')}" aria-label="Quantity in ${esc(r.name)}"></td><td><input name="p_${esc(r.room)}" value="${esc(i.storage[r.room] || '')}" aria-label="Position in ${esc(r.name)}"></td></tr>`).join('')}</tbody></table></form>`, { wide: true });
-  d.querySelector('#itf').onsubmit = async e => {
-    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const r = {}, s = {};
+      <fieldset class="safety-set" id="safety"><legend class="h3">Safety</legend>
+        <div class="grid2">
+          <label class="fld">Hazcards (e.g. 91A, 47A)<input name="hazcards" value="${esc((i.hazcards || []).join(', '))}" autocomplete="off"></label>
+          <label class="fld">Find a hazcard by name<input id="hzfind" list="hzlist" placeholder="Type e.g. sodium hydroxide" autocomplete="off"><datalist id="hzlist">${(db.hazcards || []).map(h => `<option value="${esc(h.code + ' · ' + h.title)}">`).join('')}</datalist></label>
+        </div>
+        <div id="hzsug" class="chips" aria-live="polite"></div>
+        <div class="grid2">
+          <label class="fld">Storage group<input name="storageGroup" list="sglist" value="${esc(i.storageGroup || '')}" placeholder="e.g. Acids, Flammables"><datalist id="sglist">${groupsList.map(g => `<option value="${esc(g)}">`).join('')}</datalist></label>
+          <label class="fld">Shelf-life / expiry<input name="shelfLife" value="${esc(i.shelfLife || '')}" placeholder="e.g. 2027-06 or 2 years"></label>
+          <label class="fld">Safety data sheet (SDS) link<input name="sds" value="${esc(i.sds || '')}" placeholder="paste a link, or upload the PDF"></label>
+          <label class="fld">…or upload the SDS (PDF)<input type="file" id="sdsfile" accept="application/pdf,.pdf"></label>
+        </div>
+        <div id="safewarn"></div>
+      </fieldset>
+      <h3 class="h3">Where it is</h3><table class="tbl"><thead><tr><th>Room</th><th>Quantity</th><th>Cabinet / position</th></tr></thead><tbody id="roomrows">
+      ${groupsHtml}</tbody></table>
+      <details class="addroom"><summary>+ Add a new room or lab (e.g. in the new building)</summary>${roomFields()}<div class="row end"><button type="button" class="btn" id="addroom">Add room</button></div></details></form>`, { wide: true });
+  const fm = d.querySelector('#itf'), F = n => fm.elements.namedItem(n);
+  // hazcards: suggestions from the name, and a search by name
+  const codes = () => F('hazcards').value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
+  const addCode = c => { const now = codes(); if (!now.includes(c)) F('hazcards').value = now.concat([c]).join(', '); sug(); safeWarn(); };
+  const sug = () => { const isChem = F('list').value === 'Chemicals'; fm.querySelector('#safety').hidden = !isChem && !codes().length && !F('sds').value;
+    const list = isChem ? suggestHazcards(F('name').value, F('altNames').value, i.id).filter(x => !codes().includes(x.code)) : [];
+    d.querySelector('#hzsug').innerHTML = list.length ? `<span class="kicker">Suggested</span>${list.map(x => `<button type="button" class="chip hz" data-addhz="${esc(x.code)}" title="${esc(x.why)}">+ ${esc(x.code)} · ${esc(hzTitle(x.code) || x.why)}</button>`).join('')}` : '';
+    d.querySelectorAll('[data-addhz]').forEach(b => b.onclick = () => addCode(b.dataset.addhz)); };
+  // a new chemical with no hazcard yet: fill in the ones that are certain (the same chemical already in the inventory)
+  const autoFill = () => { if (F('list').value !== 'Chemicals' || codes().length) return; const s = suggestHazcards(F('name').value, F('altNames').value, i.id).filter(x => /^same as /.test(x.why));
+    if (s.length) { F('hazcards').value = [...new Set(s.map(x => x.code))].join(', '); toast('Hazcards filled in from the same chemical in the inventory'); } };
+  F('name').addEventListener('input', sug); F('altNames').addEventListener('input', sug); F('list').addEventListener('change', () => { sug(); safeWarn(); });
+  F('name').addEventListener('change', () => { autoFill(); sug(); safeWarn(); }); F('hazcards').addEventListener('input', () => { sug(); safeWarn(); });
+  d.querySelector('#hzfind').addEventListener('change', e => { const c = String(e.target.value).split(' · ')[0].trim().toUpperCase(); if (c && (db.hazcards || []).some(h => h.code === c)) { addCode(c); e.target.value = ''; } });
+  // SDS: paste a link, or upload the PDF to the school's SDS folder in Drive
+  d.querySelector('#sdsfile').onchange = async e => { const file = e.target.files[0]; if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { toast('That file is over 10 MB — paste a link instead.', 'bad'); e.target.value = ''; return; }
+    const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file); });
+    const name = (F('name').value.trim() || file.name.replace(/\.pdf$/i, '')) + (F('size').value.trim() ? ' ' + F('size').value.trim() : '') + ' - SDS.pdf';
+    try { const out = await call('uploadSds', { name, data }); F('sds').value = out.url; toast('SDS uploaded'); safeWarn(); }
+    catch (err) { e.target.value = ''; toast({ upload_needs_google: 'Uploading needs the site connected to Google. Paste a link for now.', no_sds_folder: 'There is no SDS folder yet — ask the HOD to set SDS_FOLDER_ID. Paste a link for now.', file_too_big: 'That file is too big — paste a link instead.' }[err.message] || err.message, 'bad'); } };
+  // a chemical can be saved without a hazcard or SDS, but only after a warning
+  let warned = false;
+  const missingSafety = () => F('list').value === 'Chemicals' && !codes().length && !F('sds').value.trim();
+  const safeWarn = () => { const m = missingSafety(); if (!m) warned = false;
+    d.querySelector('#safewarn').innerHTML = m && warned ? '<div class="note warn"><strong>No hazcard and no SDS.</strong> You can still save it — it will show under “missing safety info” until one is added. Press <strong>Save anyway</strong> to save.</div>' : '';
+    d.querySelectorAll('#itf button.pri').forEach(b => b.textContent = m && warned ? 'Save anyway' : 'Save'); };
+  sug();
+  // a new room, added without leaving the form
+  d.querySelector('#addroom').onclick = async () => { const row = await addRoomFrom(d); if (!row) return;
+    rooms.push(row); d.querySelector('#roomrows').insertAdjacentHTML('beforeend', `<tr class="bld"><th colspan="3">${esc(row.building)} building</th></tr>` + roomRow(row));
+    d.querySelectorAll('.newroom input[name="nr_room"], .newroom input[name="nr_name"]').forEach(x => x.value = ''); d.querySelector('.addroom').open = false;
+    d.querySelector(`[name="q_${CSS.escape(row.room)}"]`).focus(); };
+  fm.onsubmit = async e => {
+    e.preventDefault();
+    if (missingSafety() && !warned) { warned = true; safeWarn(); d.querySelector('#safewarn').scrollIntoView({ block: 'nearest' }); return; }
+    const f = Object.fromEntries(new FormData(e.target)); const r = {}, s = {};
     rooms.forEach(x => { const q = f['q_' + x.room]; if (q !== '' && q !== undefined) { r[x.room] = Number(q); s[x.room] = f['p_' + x.room] || ''; } });
-    const row = { ...i, name: f.name, size: f.size, list: f.list, category: f.category, min: f.min === '' ? '' : Number(f.min), supplier: f.supplier, ref: f.ref, photo: f.photo, shelfLife: f.shelfLife, sds: f.sds.trim(), sdsNote: f.sds.trim() === (i.sds || '') ? (i.sdsNote || '') : '', altNames: f.altNames.trim(),
+    const row = { ...i, name: f.name, size: f.size, list: f.list, category: f.category, min: f.min === '' ? '' : Number(f.min), supplier: f.supplier, ref: f.ref, photo: f.photo, shelfLife: f.shelfLife, storageGroup: (f.storageGroup || '').trim(), sds: f.sds.trim(), sdsNote: f.sds.trim() === (i.sds || '') ? (i.sdsNote || '') : '', altNames: f.altNames.trim(),
       orderRequired: !!f.orderRequired, hazcards: f.hazcards.split(',').map(x => x.trim().toUpperCase()).filter(Boolean), rooms: r, storage: s };
     try { const saved = await call('upsert', { table: 'Inventory', row }); closeModal(); toast('Saved'); if (saved && saved.id) { st.sel = saved.id; st.selRoom = Object.keys(r)[0] || null; } await reload(); } catch (err) { toast(err.message, 'bad'); }
   };

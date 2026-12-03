@@ -79,6 +79,28 @@ export function unavailable(db, req) {
     .map(x => ({ name: String(x.k.name || '').replace(/ — not in our inventory$/, ''), qty: x.k.qty, reason: x.item ? 'none in stock' : 'not in our inventory' }));
 }
 
+/* ---------- what needs the technicians' attention on a request (the ⚠ on the board, the queue and the prep sheet) ----------
+   Missing items and equipment we're short of, unless a technician marked it "Sorted". A sorted problem comes back
+   when the teacher asks for more of that item; a new missing item is a new problem. `r.resolved` = [{ key, qty, by, at }]. */
+const issueKey = (type, id) => type + ':' + String(id).trim().toLowerCase();
+const sortedFor = (r, key, qty) => (r.resolved || []).find(x => x.key === key && (Number(qty) || 0) <= (Number(x.qty) || 0));
+/** All kit problems on `r`, each { key, qty, type: 'missing' | 'short', text, ask, sorted } (sorted = the resolution, or undefined). */
+export function kitIssues(db, r) {
+  if (['cancelled', 'rejected', 'draft', 'done'].includes(r.status)) return [];
+  const out = unavailable(db, r).map(u => { const key = issueKey('m', u.name);
+    return { key, qty: u.qty, type: 'missing', sorted: sortedFor(r, key, u.qty),
+      text: `${u.name} × ${u.qty} — ${u.reason}`,
+      ask: `We don't have ${u.name}. Could you use something else, or should we try to order it in time?` }; });
+  clashes(db, r).forEach(c => { const key = issueKey('s', c.item.id);
+    out.push({ key, qty: c.need, type: 'short', sorted: sortedFor(r, key, c.need),
+      text: `Short ${Math.max(1, c.need + c.used - c.have)} × ${c.item.name} — ${c.have} in stock, ${c.used} booked at the same time`,
+      ask: `Only ${Math.max(0, c.have - c.used)} × ${c.item.name} free at that time. Run fewer groups, or move the lesson?`, others: c.others }); });
+  return out;
+}
+export const openIssues = (db, r) => kitIssues(db, r).filter(i => !i.sorted);
+/** Show the ⚠: a missing item or short equipment not yet sorted, or a change / postponement / cancellation by the teacher. */
+export const needsAttention = (db, r) => !!r.flag || openIssues(db, r).length > 0;
+
 export function hazcardsFor(db, kit) {
   const codes = new Set();
   (kit || []).forEach(k => { const it = db.inventory.find(i => i.id === k.itemId); (it?.hazcards || []).forEach(c => codes.add(c)); });
@@ -142,8 +164,9 @@ export const LIGHTS = { w: 'Waiting for approval', 0: 'Not started', 1: 'In prep
 export const notStarted = r => r.status === 'submitted' || (r.status === 'accepted' && !(Number(r.prep) > 0));
 /** Teachers can change or cancel their request only until the technicians start preparing it. */
 export const teacherCanEdit = r => r.status === 'draft' || notStarted(r);
-/** Booked and still to happen: can be moved to a later lesson (no booking deadline — it may already be prepared). */
-export const canPostpone = r => ['submitted', 'accepted', 'in_progress', 'ready'].includes(r.status);
+/** Who can move a booked practical to another lesson: technicians and the HOD any time before it is done;
+ *  teachers only while nobody has started preparing it (blue or red). Once it is amber or green they talk to the technicians. */
+export const canPostpone = (r, me) => ['submitted', 'accepted', 'in_progress', 'ready'].includes(r.status) && (!me || me.role !== 'teacher' || notStarted(r));
 const at = (date, start) => date + ' ' + start;
 const nowAt = now => iso(now) + ' ' + fmtMin(now.getHours() * 60 + now.getMinutes());
 
@@ -183,10 +206,13 @@ export function ruleUpdate(r, patch, me) {
 }
 
 /** The patch that moves request `r` to a later lesson `slot` ({ date, start, end, room, timetabledRoom }). */
-export function rulePostpone(r, slot, me, now = new Date()) {
+/*  Teachers may move it earlier too, but only to a lesson that still meets the booking deadline (they should talk to the technicians first). */
+export function rulePostpone(r, slot, me, settings = {}, now = new Date()) {
   if (!canPostpone(r)) throw new Error('cannot_postpone');
+  if (me.role === 'teacher' && !canPostpone(r, me)) throw new Error('already_in_prep');
   if (at(slot.date, slot.start) <= nowAt(now)) throw new Error('lesson_started');
-  if (me.role === 'teacher' && at(slot.date, slot.start) <= at(r.date, r.start)) throw new Error('not_later');
+  if (me.role === 'teacher' && at(slot.date, slot.start) === at(r.date, r.start)) throw new Error('same_lesson');
+  if (me.role === 'teacher' && at(slot.date, slot.start) < at(r.date, r.start) && isLate(slot.date, settings, now)) throw new Error('earlier_too_late');
   return { date: slot.date, start: slot.start, end: slot.end, room: slot.room, timetabledRoom: slot.timetabledRoom || slot.room,
     postponedFrom: r.postponedFrom || at(r.date, r.start), flag: `Postponed by the ${me.role === 'teacher' ? 'teacher' : 'technicians'} from ${nice(r.date)} ${r.start}` };
 }

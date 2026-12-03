@@ -37,7 +37,8 @@ const dl = date => deadline(date, db.settings.leadDays, db.settings.holidays);
 export async function render(el, _rest, q) {
   const me = session.me; const isTeacher = me.role === 'teacher';
   if (q.get('postpone')) { const r = db.requests.find(x => x.id === q.get('postpone'));
-    if (!r || !canPostpone(r) || (isTeacher && !mineReq(r))) { el.innerHTML = '<div class="page"><p class="empty">This practical can’t be postponed (it has finished, or was cancelled or rejected). <a href="#/home">Back</a></p></div>'; return; }
+    if (r && isTeacher && mineReq(r) && canPostpone(r) && !canPostpone(r, me)) return locked(el, r);
+    if (!r || !canPostpone(r, me) || (isTeacher && !mineReq(r))) { el.innerHTML = '<div class="page"><p class="empty">This practical can’t be postponed (it has finished, or was cancelled or rejected). <a href="#/home">Back</a></p></div>'; return; }
     return pickLesson(el, q, r.teacher, null, r); }
   const editing = q.get('id') ? db.requests.find(r => r.id === q.get('id')) : null;
   if (editing && isTeacher && !teacherCanEdit(editing)) return locked(el, editing);
@@ -75,11 +76,12 @@ function pickLesson(el, q, teacher, editing, moving) {
   const lessonBtn = (d, t, style, mini) => {
     const started = d < today || (d === today && min(t.start) <= now.getHours() * 60 + now.getMinutes());
     const late = isLate(d, db.settings); const orders = ordersFor(teacher, d, t.start).filter(o => !moving || o.id !== moving.id);
-    const before = moving && isTeacher && (d + ' ' + t.start) <= (moving.date + ' ' + moving.start); // postponing goes to a later lesson only
+    const earlier = moving && (d + ' ' + t.start) < (moving.date + ' ' + moving.start);
+    const before = earlier && isTeacher && late; // teachers can move it earlier only to a lesson that still meets the booking deadline
     const cur = (editing && editing.date === d && editing.start === t.start) || (moving && moving.date === d && moving.start === t.start);
     const booked = orders.find(o => o.status !== 'draft'); // an order on this lesson colours it like the technicians' board
     const cls = started || before ? 'past' : moving ? 'ok' : booked ? 'p' + lightOf(booked) : late ? 'late' : 'ok';
-    const state = started ? 'Lesson has started' : cur && moving ? 'Booked now' : before ? 'Before the current booking' : moving ? 'Move here' : late ? `Deadline passed (${nice(dl(d))})` : `Book by end of ${nice(dl(d))}`;
+    const state = started ? 'Lesson has started' : cur && moving ? 'Booked now' : before ? 'Earlier, past the deadline' : moving && earlier && isTeacher ? 'Earlier · talk to the technicians first' : moving ? 'Move here' : late ? `Deadline passed (${nice(dl(d))})` : `Book by end of ${nice(dl(d))}`;
     const label = `${nice(d)} ${t.start}–${t.end}, ${t.class} ${t.subject}, ${roomName(db, t.room)}. ${state}.${orders.length ? ' Already ordered: ' + orders.map(o => o.title).join(', ') + '.' : ''}`;
     const attrs = `class="lsn ${cls}${mini ? ' mini' : ''}${orders.length ? ' has' : ''}${cur ? ' cur' : ''}"${style ? ` style="${style}"` : ''} ${started || before || cur && moving ? 'disabled' : ''} data-pick="${esc(d)}|${esc(t.start)}" aria-label="${esc(label)}" title="${esc(label)}"`;
     if (mini) return `<button ${attrs}><span class="lt">${esc(t.start)} · ${esc(t.class)}</span>${orders.length ? `<span class="ls">✓ ${esc(orders[0].title)}${orders.length > 1 ? ' +' + (orders.length - 1) : ''}</span>` : ''}</button>`;
@@ -133,7 +135,7 @@ function pickLesson(el, q, teacher, editing, moving) {
       ${moving ? '' : '<div class="steps-nav" aria-label="Steps"><span class="on">1 Pick a lesson</span><span>2 How to start</span><span>3 Request</span></div>'}</div>
       <h1 class="h1">${moving ? `Postpone “${esc(moving.title)}”` : editing ? 'Move this order to another lesson' : isTeacher ? 'Which lesson is the practical for?' : 'Order a practical for a teacher'}</h1></div>
       <div class="ab-btns">${!isTeacher && !moving ? `<select id="teacher" aria-label="Teacher" style="width:220px"><option value="">Choose a teacher…</option>${teachers.map(t => `<option${t === teacher ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}</div></div>
-    <p class="lede">${moving ? `Booked for ${esc(nice(moving.date))} ${esc(moving.start)} with ${esc(moving.class)}. Pick a later lesson — there’s no booking deadline, because the practical may already be prepared. The technicians are told.`
+    <p class="lede">${moving ? `Booked for ${esc(nice(moving.date))} ${esc(moving.start)} with ${esc(moving.class)}. ${isTeacher ? 'Pick another lesson. A later lesson is always fine. An earlier one must still meet the booking deadline — talk to the technicians first.' : 'Pick any lesson, earlier or later — there’s no booking deadline for technicians.'} The technicians are told.`
       : `${isTeacher ? 'Your timetable' : 'Their timetable'}. Technicians need ${db.settings.leadDays} working days — book by the date shown on each lesson. Late lessons can still be requested; they wait for approval.`}</p>
     ${reuse ? `<div class="note ok">Using your order <strong>${esc(reuse.title)}</strong> (${esc(nice(reuse.date))}, ${esc(reuse.class)}) again — now pick the lesson. You can add more lessons on the next page. <a href="${orderLink(q, { from: null })}">Not this one</a></div>` : ''}
     ${practical ? `<div class="note ok">Ordering <strong>${esc(practical.title)}</strong> from the library — now pick the lesson. <a href="${orderLink(q, { practical: null })}">Not this one</a></div>` : ''}
@@ -143,7 +145,7 @@ function pickLesson(el, q, teacher, editing, moving) {
           ${isNow ? '' : `<a class="btn small" href="${orderLink(q, { w: null, m: null })}">Today</a>`}<strong class="cal-title">${esc(title)}</strong></div>
         <div class="seg" role="tablist" aria-label="View"><a role="tab" class="${view === 'week' ? 'on' : ''}" aria-selected="${view === 'week'}" href="${orderLink(q, { view: null, m: null })}">Week</a><a role="tab" class="${view === 'month' ? 'on' : ''}" aria-selected="${view === 'month'}" href="${orderLink(q, { view: 'month', w: null })}">Month</a></div>
       </div>
-      <div class="tt-legend">${moving ? '<span><i class="ok"></i>You can move it here</span><span><i class="past"></i>Earlier or already started</span>'
+      <div class="tt-legend">${moving ? `<span><i class="ok"></i>You can move it here</span><span><i class="past"></i>${isTeacher ? 'Past the booking deadline or already started' : 'Already started'}</span>`
         : '<span><i class="ok"></i>Can book on time</span><span><i class="late"></i>Deadline passed — late request</span><span><i class="past"></i>Already started</span><span class="sep" aria-hidden="true"></span><span class="lg">Ordered:</span><span><i class="pw"></i>Waiting for approval</span><span><i class="p0"></i>Not started</span><span><i class="p1"></i>In prep</span><span><i class="p2"></i>Ready</span>'}</div>
       ${view === 'week' ? weekGrid() : monthGrid()}`
       : '<p class="empty">No lessons on the timetable for this teacher.</p>') : ''}
@@ -179,7 +181,7 @@ function confirmMove(r, l) {
     const sel = $('#mvroom'); if (sel) sel.onchange = () => { room = sel.value; closeModal(); draw(); };
     $('#mvgo').onclick = async () => {
       try { await call('postponeRequest', { id: r.id, slot: { date: l.date, start: l.start, end: l.end, room, timetabledRoom: l.room } }); closeModal(); toast('Postponed — the technicians have been told'); await reload(); go(session.me.role === 'teacher' ? '#/home' : '#/requests/' + r.id); }
-      catch (e) { toast({ not_later: 'Pick a lesson after the current booking.', lesson_started: 'That lesson has already started.' }[e.message] || e.message, 'bad'); }
+      catch (e) { toast({ earlier_too_late: 'That lesson is past the booking deadline — pick a later one, or talk to the technicians.', same_lesson: 'It is already booked for that lesson.', already_in_prep: 'The technicians have started preparing it — talk to them to move it.', lesson_started: 'That lesson has already started.' }[e.message] || e.message, 'bad'); }
     };
   };
   draw();
@@ -194,9 +196,9 @@ const mineReq = r => r.teacherEmail === session.me.email || r.teacher === sessio
 function locked(el, r) {
   el.innerHTML = `<div class="page" style="max-width:860px">
     <div class="actionbar"><div><a href="#/home" class="small">‹ Home</a><h1 class="h1">${esc(r.title)}</h1></div>
-      <div class="ab-btns">${canPostpone(r) ? `<a class="btn pri" href="#/order?postpone=${esc(r.id)}">Postpone to a later lesson</a>` : ''}</div></div>
+      <div class="ab-btns"></div></div>
     <section class="card stack"><div class="row between wrap"><strong>${esc(niceLong(r.date))} · ${esc(r.start)}–${esc(r.end)} · ${esc(roomName(db, r.room))}</strong>${statusChip(r.status, r)}</div>
-      <p>The technicians have already started preparing this practical, so it can’t be changed or cancelled here any more. Please talk to them.${canPostpone(r) ? ' If the lesson can’t go ahead, you can still move it to a later lesson.' : ''}</p></section></div>`;
+      <p>The technicians have already started preparing this practical, so it can’t be changed or cancelled here any more. Please talk to them.${canPostpone(r) ? ' If the lesson can’t go ahead, ask the technicians — they can move it to another day.' : ''}</p></section></div>`;
 }
 
 const libKit = (kit, sets) => kit.map(k => ({ itemId: k.itemId, name: k.name, perGroup: k.perGroup, fixed: !!k.fixed, conc: k.conc || '', vol: k.vol || '', qty: k.fixed ? k.perGroup : k.perGroup * sets }));

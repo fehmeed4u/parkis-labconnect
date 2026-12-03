@@ -1,8 +1,8 @@
 import { db, session, call } from '../store.js';
-import { esc, nice, niceLong, hazcardsFor, roomName, clashes, unavailable, gradeOf, prepOf } from '../logic.js';
+import { esc, nice, niceLong, hazcardsFor, roomName, clashes, gradeOf, prepOf, canPostpone } from '../logic.js';
 import { hazcardModal, toast, promptBox, statusChip, iconImg } from '../ui.js';
 import { reload } from '../app.js';
-import { flagNote, linkNote } from './week.js';
+import { flagNote, linkNote, issuesBox, wireIssues } from './week.js';
 import { solutionPlan, riskTable } from '../chem.js';
 let showHow = (() => { try { return localStorage.getItem('sp_prep_how') !== 'hide'; } catch (e) { return true; } })();
 
@@ -39,15 +39,13 @@ export function sheet(r) {
       ${!['submitted', 'cancelled', 'rejected'].includes(r.status) ? `<div class="seg traffic" role="group" aria-label="Preparation — teachers see this colour too"><button class="d0" data-prep="0" aria-pressed="${p === 0}">Not started</button><button class="d1" data-prep="1" aria-pressed="${p === 1}">In prep</button><button class="d2" data-prep="2" aria-pressed="${p === 2}">Ready</button></div>` : ''}
       ${!['done', 'submitted', 'cancelled', 'rejected'].includes(r.status) ? '<button class="btn" data-done>Mark done (after the lesson)</button>' : ''}
       <a class="btn" href="#/order?id=${esc(r.id)}">Edit request</a>
+      ${canPostpone(r, session.me) ? `<a class="btn" href="#/order?postpone=${esc(r.id)}">Postpone</a>` : ''}
     </div>` : ''}
     ${flagNote(r)}
     ${linkNote(r)}
     ${r.status === 'submitted' ? `<div class="note late-w"><strong>Late request — waiting for approval.</strong> Sent ${esc(new Date(r.createdAt || r.updatedAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}${r.offer ? ' · you offered: ' + esc(r.offer) : ''}. <button class="linkbtn" data-act="offer">Offer another day / time</button></div>` : ''}
     ${hz.length ? `<div class="chips"><span class="kicker danger" style="margin-right:4px">Hazcards</span>${hz.map(h => `<button class="chip hz" data-hz="${esc(h.code)}">${esc(h.code)}${h.title ? ' · ' + esc(h.title) : ''}</button>`).join('')}</div>` : ''}
-    ${(un => un.length ? `<div class="short"><span><strong>Not in our inventory:</strong> ${un.map(u => `${esc(u.name)} × ${esc(u.qty)}${u.reason === 'none in stock' ? ' (none in stock)' : ''}`).join(', ')}. The teacher sent it anyway — order, borrow or suggest a swap.</span>
-      ${isStaff ? `<button class="btn small no-print" data-act="query" data-q="${esc(`We don't have ${un.map(u => u.name).join(', ')}. Could you use something else, or should we try to order it in time?`)}">Ask the teacher</button>` : ''}</div>` : '')(unavailable(db, r))}
-    ${cl.map(c => `<div class="short"><span><strong>Short ${Math.max(1, c.need + c.used - c.have)} × ${esc(c.item.name)}.</strong> ${c.have} in stock, ${c.used} booked at the same time${c.others.length ? ' (' + c.others.map(o => esc(o.r.teacher + ' · ' + o.r.room)).join(', ') + ')' : ''}.</span>
-      ${isStaff ? `<button class="btn small no-print" data-act="query" data-q="${esc(`Only ${Math.max(0, c.have - c.used)} × ${c.item.name} free at that time. Run fewer groups, or move the lesson?`)}">Ask the teacher</button>` : ''}</div>`).join('')}
+    ${issuesBox(r)}
     ${r.query ? `<div class="note query"><strong>You asked the teacher:</strong> ${esc(r.query)}</div>` : ''}
     ${r.reply ? `<div class="note ok"><strong>Teacher replied:</strong> ${esc(r.reply)}</div>` : ''}
     ${r.notes ? `<div class="note"><strong>Teacher’s note:</strong> ${esc(r.notes)}</div>` : ''}
@@ -102,6 +100,7 @@ export function wireSheet(root, r, rerender) {
   root.querySelectorAll('[data-pick]').forEach(c => c.onchange = () => { picked[id][c.dataset.pick] = c.checked; });
   const upd = async (patch, msg) => { try { await call('updateRequest', { id, patch }); toast(msg); await reload(); } catch (e) { toast(e.message, 'bad'); } };
   root.querySelectorAll('[data-prep]').forEach(b => b.onclick = () => { const k = Number(b.dataset.prep); upd({ prep: k, status: k === 2 ? 'ready' : k === 1 ? 'in_progress' : 'accepted' }, ['Not started', 'In progress', 'Ready'][k]); });
+  wireIssues(root, r, upd);
   root.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
     const a = b.dataset.act;
     if (a === 'accept') upd({ status: 'accepted', offer: '', query: '' }, 'Approved');

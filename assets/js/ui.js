@@ -84,6 +84,8 @@ export function safetyLinks(i, staff = false) {
   return `<div class="chips safety">${hz}${sds}${missing}</div>${check}`;
 }
 
+/** The one caution sign for "needs the technicians' attention" — the same on the week board, the queue and the prep sheet. */
+export const caution = (on = true) => on ? '<i class="caution" title="Needs attention"><b aria-hidden="true">!</b></i>' : '';
 export const statusLabel = { draft: 'Draft', submitted: 'Waiting for approval', accepted: 'Not started', in_progress: 'In prep', ready: 'Ready', done: 'Closed', rejected: 'Rejected', cancelled: 'Cancelled', queried: 'Queried' };
 /** Status chip. Pass a request to show “Queried” when the technicians asked something. */
 export const statusChip = (s, r) => { if (r && r.query && !['done', 'rejected', 'cancelled'].includes(s)) s = 'queried';

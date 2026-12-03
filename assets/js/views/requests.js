@@ -1,6 +1,6 @@
 import { db, session } from '../store.js';
-import { esc, nice, iso, addDays, roomName, gradeOf, clashes, unavailable, totalStock, prepOf, stageOf, STAGES, teacherCanEdit, canPostpone } from '../logic.js';
-import { statusChip, confirmBox, toast } from '../ui.js';
+import { esc, nice, iso, addDays, roomName, gradeOf, openIssues, needsAttention, totalStock, prepOf, stageOf, STAGES, teacherCanEdit, canPostpone } from '../logic.js';
+import { statusChip, confirmBox, toast, caution } from '../ui.js';
 import { go, reload } from '../app.js';
 import { call } from '../store.js';
 import { sheet, wireSheet } from './prep.js';
@@ -36,8 +36,8 @@ export async function render(el, [selId]) {
   list.slice(0, st.limit).forEach(r => { const l = label(r.date); let g = groups.find(x => x.label === l); if (!g) groups.push(g = { label: l, items: [] }); g.items.push(r); });
 
   const chip = r => r.query ? '<span class="pill st-queried">Queried</span>' : statusChip(r.status, r);
-  const flag = r => { if (r.flag) return r.flag; const c = clashes(db, r)[0]; const un = unavailable(db, r);
-    return un.length ? `${un.length} item${un.length > 1 ? 's' : ''} we don’t have` : c ? `Short ${Math.max(1, c.need + c.used - c.have)} × ${c.item.name}` : r.reply ? 'Teacher replied' : r.late && r.status === 'submitted' ? 'Late · sent ' + new Date(r.createdAt || r.updatedAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : r.hodApproved ? 'HOD approved' : ''; };
+  const flag = r => { if (r.flag) return r.flag; const open = openIssues(db, r); const un = open.filter(i => i.type === 'missing'), c = open.find(i => i.type === 'short');
+    return un.length ? `${un.length} item${un.length > 1 ? 's' : ''} we don’t have` : c ? c.text.replace(/ — .*/, '') : r.reply ? 'Teacher replied' : r.late && r.status === 'submitted' ? 'Late · sent ' + new Date(r.createdAt || r.updatedAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : r.hodApproved ? 'HOD approved' : ''; };
   const newN = db.requests.filter(r => r.status === 'submitted').length;
   const low = db.inventory.filter(i => Number(i.min) > 0 && totalStock(i) < Number(i.min)).length;
   const todayMin = db.requests.filter(r => r.date === today && ['accepted', 'in_progress', 'submitted'].includes(r.status))
@@ -58,7 +58,7 @@ export async function render(el, [selId]) {
         ${groups.map(g => `<div><h2>${esc(g.label)}</h2>${g.items.map(r => (sideBySide ? `<button class="qcard${sel && r.id === sel.id ? ' on' : ''}" data-open="${esc(r.id)}" aria-pressed="${!!sel && r.id === sel.id}">` : `<a class="qcard${r.id === current ? ' on' : ''}" href="#/prep/${esc(r.id)}">`) + `
           <span class="row between gap"><span class="t">${esc(r.title)}</span>${chip(r)}</span>
           <span class="m">${esc(r.class)} · ${esc(st.tab === 'past' || label(r.date) === 'LATER' ? nice(r.date) + ' · ' : '')}${esc(r.start)}–${esc(r.end)} · ${esc(roomName(db, r.room))} · ${esc(r.sets)} groups · ${esc(r.teacher)}</span>
-          ${flag(r) ? `<span class="f">${esc(flag(r))}</span>` : ''}${sideBySide ? '</button>' : '</a>'}`).join('')}</div>`).join('') || '<p class="muted">Nothing here.</p>'}
+          ${flag(r) || needsAttention(db, r) ? `<span class="f">${caution(needsAttention(db, r))} ${esc(flag(r))}</span>` : ''}${sideBySide ? '</button>' : '</a>'}`).join('')}</div>`).join('') || '<p class="muted">Nothing here.</p>'}
         ${list.length > st.limit ? `<div class="row between wrap"><span class="muted small">Showing ${st.limit} of ${list.length}.</span><button class="btn small" id="qmore">Show more</button></div>` : ''}
       </section>
       ${sel ? `<section class="card sheet" aria-label="Prep sheet" id="sheet">${sheet(sel)}</section>` : ''}
@@ -70,14 +70,14 @@ export async function render(el, [selId]) {
   if (sel) wireSheet(el.querySelector('#sheet'), sel, () => render(el, [sel.id]));
 }
 
-/** Change / cancel while nobody has started preparing it (red); postpone any time before the lesson. */
+/** Change / cancel / postpone while nobody has started preparing it (blue or red). After that only the technicians can. */
 export function teacherActions(r) {
-  const edit = teacherCanEdit(r), move = canPostpone(r);
-  if (!edit && !move) return '';
+  const edit = teacherCanEdit(r), move = canPostpone(r, session.me), inPrep = canPostpone(r) && !move;
+  if (!edit && !move && !inPrep) return '';
   return `<div class="row gap small wrap">${edit ? `<a class="linkbtn" href="#/order?id=${esc(r.id)}">${r.status === 'draft' ? 'Continue draft' : 'Change'}</a>` : ''}
     ${move ? `<a class="linkbtn" href="#/order?postpone=${esc(r.id)}">Postpone</a>` : ''}
     ${edit ? `<button class="linkbtn danger" data-cancel="${esc(r.id)}">Cancel</button>` : ''}
-    ${!edit ? '<span class="muted">The technicians have started preparing it — talk to them to change or cancel it.</span>' : ''}</div>`;
+    ${inPrep ? '<span class="muted">The technicians have started preparing it — talk to them to change, cancel or postpone it.</span>' : ''}</div>`;
 }
 
 export async function cancelRequest(id) {

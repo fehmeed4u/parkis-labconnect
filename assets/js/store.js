@@ -152,7 +152,7 @@ function demoAction(action, data) {
     case 'postponeRequest': {
       const r = demo.requests.find(x => x.id === data.id); if (!r) throw new Error('not_found');
       if (me.role === 'teacher' && r.teacherEmail !== me.email && r.teacher !== me.name) throw new Error('forbidden');
-      const patch = rulePostpone(r, data.slot, me);
+      const patch = rulePostpone(r, data.slot, me, demo.settings);
       Object.assign(r, patch, { updatedAt: now });
       r.history = (r.history || []).concat([{ at: now, by: me.name, what: 'postponed to ' + patch.date + ' ' + patch.start }]);
       saveDemo(); return r;
@@ -163,6 +163,13 @@ function demoAction(action, data) {
       demo.log.push({ at: now, by: me.name, itemId: it.id, item: it.name + (it.size ? ' ' + it.size : ''), room: data.room, change: data.change, reason: data.reason || '' });
       saveDemo(); return it;
     }
+    case 'addRoom': {
+      can(['admin', 'technician']); const code = String(data.room.room || '').trim(); if (!code) throw new Error('room_code_needed');
+      if (demo.labs.some(l => String(l.room).toLowerCase() === code.toLowerCase())) throw new Error('room_exists');
+      const row = { room: code, name: String(data.room.name || '').trim() || code, building: String(data.room.building || '').trim() || 'Current', type: ['lab', 'store', 'classroom'].includes(data.room.type) ? data.room.type : 'lab' };
+      demo.labs.push(row); saveDemo(); return row;
+    }
+    case 'uploadSds': throw new Error('upload_needs_google');
     case 'upsert': {
       const k = TABLE_KEY[data.table], col = KEYCOL[data.table];
       if (data.table === 'Users') throw new Error('use_saveUser');
@@ -300,6 +307,9 @@ function patchLocal(action, data, out) {
         if (data.table === 'Requests') { normRequest(row); sortRequests(); }
         return true;
       }
+      case 'addRoom':
+        if (!out || !out.room) return false; putRow(db.labs, 'room', { ...out }); return true;
+      case 'uploadSds': return true; // nothing changes until the item is saved with the link
       case 'remove': {
         const list = db[TABLE_KEY[data.table]], key = KEYCOL[data.table];
         if (!Array.isArray(list) || !key) return false;

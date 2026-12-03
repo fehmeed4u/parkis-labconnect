@@ -29,13 +29,13 @@ var TABLES = {
   Library:      ['id', 'title', 'grade', 'subject', 'course', 'topic', 'kit', 'prepMinutes', 'method', 'risks', 'prepNotes', 'sets', 'sources'],
   Recipes:      ['number', 'title', 'names', 'hazcards', 'solutes', 'text'],        // from the school's CLEAPSS Recipe Sheets (import file)
   RiskCards:    ['code', 'title', 'signal', 'hazards', 'controls', 'emergency', 'disposal'], // from the school's CLEAPSS Hazcards (import file)
-  Requests:     ['id', 'createdAt', 'updatedAt', 'teacherEmail', 'teacher', 'class', 'grade', 'subject', 'date', 'start', 'end', 'room', 'timetabledRoom', 'practicalId', 'title', 'sets', 'kit', 'notes', 'status', 'prep', 'late', 'lateChoice', 'swapWith', 'offer', 'techNotes', 'rating', 'feedback', 'history', 'query', 'reply', 'hodApproved', 'flag', 'postponedFrom', 'method', 'risks', 'activities', 'prepNotes', 'groupId']
+  Requests:     ['id', 'createdAt', 'updatedAt', 'teacherEmail', 'teacher', 'class', 'grade', 'subject', 'date', 'start', 'end', 'room', 'timetabledRoom', 'practicalId', 'title', 'sets', 'kit', 'notes', 'status', 'prep', 'late', 'lateChoice', 'swapWith', 'offer', 'techNotes', 'rating', 'feedback', 'history', 'query', 'reply', 'hodApproved', 'flag', 'postponedFrom', 'method', 'risks', 'activities', 'prepNotes', 'groupId', 'resolved']
 };
 var AUTH_COLS = ['passwordHash', 'salt', 'mustChange'];
 var SESSION_HOURS = 12, HASH_ROUNDS = 2000, MAX_FAILS = 5;
-var JSON_COLS = { rooms: 1, storage: 1, hazcards: 1, kit: 1, history: 1, value: 1, risks: 1, activities: 1, names: 1, solutes: 1, hazards: 1, controls: 1, emergency: 1 };
+var JSON_COLS = { resolved: 1, rooms: 1, storage: 1, hazcards: 1, kit: 1, history: 1, value: 1, risks: 1, activities: 1, names: 1, solutes: 1, hazards: 1, controls: 1, emergency: 1 };
 var WRITE_ROLES = {
-  Settings: ['admin'], Users: ['admin'], Labs: ['admin'], Timetable: ['admin'], Hazcards: ['admin'], Recipes: ['admin', 'technician'], RiskCards: ['admin', 'technician'],
+  Settings: ['admin'], Users: ['admin'], Labs: ['admin'], // technicians add rooms with addRoom (they can't change or remove existing ones) Timetable: ['admin'], Hazcards: ['admin'], Recipes: ['admin', 'technician'], RiskCards: ['admin', 'technician'],
   Inventory: ['admin', 'technician'], Library: ['admin', 'technician', 'teacher']
 };
 
@@ -231,6 +231,8 @@ function route_(action, d, me) {
     case 'updateRequest': return updateRequest_(d.id, d.patch, me);
     case 'postponeRequest': return postponeRequest_(d.id, d.slot, me);
     case 'adjustStock': return adjustStock_(d, me);
+    case 'addRoom': return addRoom_(d.room, me);
+    case 'uploadSds': return uploadSds_(d, me);
     case 'upsert': return upsert_(d.table, d.row, me);
     case 'remove': return remove_(d.table, d.key, me);
     case 'importTable': return importTable_(d.table, d.rows, d.mode, me);
@@ -265,6 +267,8 @@ function bootstrap_(me) {
 function notStarted_(r) { return r.status === 'submitted' || (r.status === 'accepted' && !(Number(r.prep) > 0)); }
 function teacherCanEdit_(r) { return r.status === 'draft' || notStarted_(r); }
 function canPostpone_(r) { return ['submitted', 'accepted', 'in_progress', 'ready'].indexOf(r.status) >= 0; }
+// Teachers can postpone only while nobody has started preparing it (blue or red); technicians and the HOD any time.
+function canPostponeAs_(r, me) { return canPostpone_(r) && (me.role !== 'teacher' || notStarted_(r)); }
 function at_(date, start) { return date + ' ' + start; }
 function isoDay_(d) { return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
 function isLate_(dateStr) {
@@ -337,9 +341,12 @@ function postponeRequest_(id, slot, me) {
     if (!r) throw new Error('not_found');
     if (me.role === 'teacher' && !ownRequest_(r, me)) throw new Error('forbidden');
     if (!canPostpone_(r)) throw new Error('cannot_postpone');
+    if (!canPostponeAs_(r, me)) throw new Error('already_in_prep');
     var now = new Date(), nowAt = isoDay_(now) + ' ' + Utilities.formatDate(now, Session.getScriptTimeZone(), 'HH:mm');
     if (at_(slot.date, slot.start) <= nowAt) throw new Error('lesson_started');
-    if (me.role === 'teacher' && at_(slot.date, slot.start) <= at_(r.date, r.start)) throw new Error('not_later');
+    if (me.role === 'teacher' && at_(slot.date, slot.start) === at_(r.date, r.start)) throw new Error('same_lesson');
+    // earlier is allowed for teachers only if that lesson still meets the booking deadline
+    if (me.role === 'teacher' && at_(slot.date, slot.start) < at_(r.date, r.start) && isLate_(slot.date)) throw new Error('earlier_too_late');
     var p = String(r.date).split('-').map(Number);
     var from = Utilities.formatDate(new Date(p[0], p[1] - 1, p[2]), Session.getScriptTimeZone(), 'EEE d MMM') + ' ' + r.start;
     var patch = { date: slot.date, start: slot.start, end: slot.end, room: slot.room, timetabledRoom: slot.timetabledRoom || slot.room,
@@ -371,6 +378,33 @@ function adjustStock_(d, me) {
     appendRow_('InventoryLog', { at: new Date().toISOString(), by: me.name, itemId: item.id, item: item.name + (item.size ? ' ' + item.size : ''), room: d.room, change: d.change, reason: d.reason || '' });
     return item;
   } finally { lock.releaseLock(); }
+}
+
+/** A technician adds a new room, lab or store (e.g. in the new building). Existing rooms can only be changed by the HOD. */
+function addRoom_(room, me) {
+  requireRole_(me, ['admin', 'technician']);
+  var code = String(room && room.room || '').trim(), name = String(room && room.name || '').trim() || code;
+  if (!code) throw new Error('room_code_needed');
+  var type = ['lab', 'store', 'classroom'].indexOf(room.type) >= 0 ? room.type : 'lab';
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    if (read_('Labs').some(function (l) { return String(l.room).toLowerCase() === code.toLowerCase(); })) throw new Error('room_exists');
+    var row = { room: code, name: name, building: String(room.building || '').trim() || 'Current', type: type };
+    appendRow_('Labs', row); return row;
+  } finally { lock.releaseLock(); }
+}
+
+/** Save an uploaded safety data sheet (PDF) in the SDS folder and return its preview link. */
+function uploadSds_(d, me) {
+  requireRole_(me, ['admin', 'technician']);
+  var folderId = PropertiesService.getScriptProperties().getProperty('SDS_FOLDER_ID');
+  if (!folderId) throw new Error('no_sds_folder');
+  if (!d.data || String(d.data).length > 14000000) throw new Error('file_too_big');
+  var name = String(d.name || 'SDS.pdf').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  if (!/\.pdf$/i.test(name)) name += '.pdf';
+  var blob = Utilities.newBlob(Utilities.base64Decode(d.data), 'application/pdf', name);
+  var f = DriveApp.getFolderById(folderId).createFile(blob);
+  return { url: 'https://drive.google.com/file/d/' + f.getId() + '/preview', name: name };
 }
 
 /* ---------- generic tables ---------- */

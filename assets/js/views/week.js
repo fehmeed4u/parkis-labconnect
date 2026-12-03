@@ -1,6 +1,6 @@
 import { db, session, call } from '../store.js';
-import { esc, iso, addDays, monday, min, fmtMin, nice, DAYS, hazcardsFor, roomName, labRooms, clashes, gradeOf, prepOf, lightOf, LIGHTS, ACTIVE, linkedOf } from '../logic.js';
-import { $, modal, closeModal, toast, promptBox } from '../ui.js';
+import { esc, iso, addDays, monday, min, fmtMin, nice, DAYS, hazcardsFor, roomName, labRooms, clashes, gradeOf, prepOf, lightOf, LIGHTS, ACTIVE, linkedOf, kitIssues, needsAttention } from '../logic.js';
+import { $, modal, closeModal, toast, promptBox, caution } from '../ui.js';
 import { go, reload, themePicker, wireThemes, openTab } from '../app.js';
 
 const st = { offset: 0, layout: pref('layout', 'week'), across: pref('across', 'days'), colDay: -1, labDay: 0 };
@@ -16,7 +16,7 @@ export async function render(el) {
   const mon = addDays(monday(new Date()), st.offset * 7);
   const dates = DAYS.map((_, i) => iso(addDays(mon, i)));
   const jobs = db.requests.filter(r => dates.includes(r.date) && shown(r)).map(r => { const p = r.status === 'cancelled' ? 'x' : lightOf(r);
-    return { ...r, day: dates.indexOf(r.date), p, k: p === 'x' ? 0 : p, warn: p !== 'x' && (r.late || !!r.query || !!r.flag || clashes(db, r).length > 0) }; });
+    return { ...r, day: dates.indexOf(r.date), p, k: p === 'x' ? 0 : p, warn: p !== 'x' && needsAttention(db, r) }; });
   const n = k => jobs.filter(j => j.p === k).length;
   const dayStart = min(db.settings.dayStart || '08:30'), dayEnd = min(db.settings.dayEnd || '16:00');
   const slots = []; for (let t = dayStart; t < dayEnd; t += 30) slots.push(t);
@@ -25,7 +25,7 @@ export async function render(el) {
   const label = j => `${j.title}, G${gradeOf(j.class)} ${j.subject}, ${nice(j.date)} ${j.start}, ${j.room}${j.teacher ? ', ' + j.teacher : ''}, ${NAMES[j.p]}${j.flag ? ', ' + j.flag : ''}${j.warn ? ', needs attention' : ''}`;
   const card = (j, pos, cls = 'job') => `<button class="${cls} p${j.p}${j.late && j.p === 'w' ? ' late' : ''}${L === 'sidebar' && st.sel === j.id ? ' sel' : ''}" style="${pos}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}" title="${esc(j.title)}">
       <span class="jt">${esc(j.title)}</span><span class="js">G${esc(gradeOf(j.class))} · ${esc(j.subject)}</span>${j.teacher ? `<span class="js jteach">${esc(j.teacher)}</span>` : ''}
-      <span class="jr"><span>${esc(j.room)}</span>${j.warn ? '<i aria-hidden="true">!</i>' : ''}</span></button>`;
+      <span class="jr"><span>${esc(j.room)}</span>${caution(j.warn)}</span></button>`;
 
   // lanes so overlapping jobs sit side by side
   const lanes = [1, 1, 1, 1, 1], laneOf = {};
@@ -61,12 +61,12 @@ export async function render(el) {
   if (L === 'today') {
     const td = dates.includes(iso(new Date())) ? iso(new Date()) : dates[0];
     const list = jobs.filter(j => j.date === td).sort((a, b) => min(a.start) - min(b.start));
-    body = `<div class="cols"><aside class="card side-col" style="flex-basis:300px;max-width:340px;gap:8px;padding:16px"><h2 class="h2" style="margin-bottom:6px">${esc(nice(td))}</h2>${list.map(j => `<button class="todayrow p${j.p}${j.late && j.p === 'w' ? ' late' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><b>${esc(j.start)}</b><span><strong>${esc(j.title)}</strong><span class="small">G${esc(gradeOf(j.class))} · ${esc(j.subject)} · ${esc(j.room)}${j.teacher ? ' · ' + esc(j.teacher) : ''}</span></span></button>`).join('') || '<p class="muted">Nothing today.</p>'}</aside>${grid()}</div>`;
+    body = `<div class="cols"><aside class="card side-col" style="flex-basis:300px;max-width:340px;gap:8px;padding:16px"><h2 class="h2" style="margin-bottom:6px">${esc(nice(td))}</h2>${list.map(j => `<button class="todayrow p${j.p}${j.late && j.p === 'w' ? ' late' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><b>${esc(j.start)}</b><span><strong>${esc(j.title)}</strong><span class="small">G${esc(gradeOf(j.class))} · ${esc(j.subject)} · ${esc(j.room)}${j.teacher ? ' · ' + esc(j.teacher) : ''}</span></span>${caution(j.warn)}</button>`).join('') || '<p class="muted">Nothing today.</p>'}</aside>${grid()}</div>`;
   }
   if (L === 'columns') {
     body = `<div class="chips">${[-1, 0, 1, 2, 3, 4].map(d => `<button class="chip${st.colDay === d ? ' on' : ''}" data-cd="${d}">${d < 0 ? 'All week' : head(d)}</button>`).join('')}</div>
     <div class="kcols">${KEYS.map(k => { const l = jobs.filter(j => j.k === k && (st.colDay < 0 || j.day === st.colDay)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-      return `<section class="kcol k${k}" aria-label="${NAMES[k]}"><div class="kh"><i class="dot" aria-hidden="true"></i><span>${NAMES[k]}</span><strong>${l.length}</strong></div>${l.map(j => `<button class="kcard${j.late && j.p === 'w' ? ' late' : ''}${j.p === 'x' ? ' x' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><strong>${esc(j.title)}</strong><span class="small muted">G${esc(gradeOf(j.class))} · ${esc(j.subject)}${j.teacher ? ' · ' + esc(j.teacher) : ''}</span><span class="row between small"><b>${esc(DAYS[j.day])} ${esc(j.start)}</b><b>${esc(j.room)}</b></span></button>`).join('')}</section>`; }).join('')}</div>`;
+      return `<section class="kcol k${k}" aria-label="${NAMES[k]}"><div class="kh"><i class="dot" aria-hidden="true"></i><span>${NAMES[k]}</span><strong>${l.length}</strong></div>${l.map(j => `<button class="kcard${j.late && j.p === 'w' ? ' late' : ''}${j.p === 'x' ? ' x' : ''}" data-job="${esc(j.id)}" aria-label="${esc(label(j))}"><strong>${esc(j.title)}</strong><span class="small muted">G${esc(gradeOf(j.class))} · ${esc(j.subject)}${j.teacher ? ' · ' + esc(j.teacher) : ''}</span><span class="row between small"><b>${esc(DAYS[j.day])} ${esc(j.start)}</b><span class="row gap" style="gap:6px"><b>${esc(j.room)}</b>${caution(j.warn)}</span></span></button>`).join('')}</section>`; }).join('')}</div>`;
   }
   if (L === 'labs') {
     const rooms = labRooms(db).map(l => l.room); const extra = [...new Set(jobs.filter(j => j.day === st.labDay && !rooms.includes(j.room)).map(j => j.room))]; const all = rooms.concat(extra);
@@ -100,13 +100,13 @@ export async function render(el) {
 export function overview(id) {
   const r = db.requests.find(x => x.id === id); if (!r) return '';
   const p = r.status === 'cancelled' ? 'x' : lightOf(r);
-  const hz = hazcardsFor(db, r.kit); const cl = r.status === 'cancelled' ? [] : clashes(db, r);
+  const hz = hazcardsFor(db, r.kit);
   return `<div class="band d${p}"></div><div class="row between"><h2 class="h2">${esc(r.title)}</h2><button class="icon-btn" data-close aria-label="Close">×</button></div>
   <dl class="dl"><dt>When</dt><dd>${esc(nice(r.date))} · ${esc(r.start)}–${esc(r.end)}</dd><dt>Where</dt><dd>${esc(roomName(db, r.room))}${r.room !== r.timetabledRoom && r.timetabledRoom ? ` <span class="muted small">(moved from ${esc(r.timetabledRoom)})</span>` : ''}</dd>
   <dt>Grade</dt><dd>Grade ${esc(gradeOf(r.class))}</dd><dt>Subject</dt><dd>${esc(r.subject)}</dd><dt>Class</dt><dd>${esc(r.class)} · ${esc(r.teacher)}</dd><dt>Sets</dt><dd>${esc(r.sets)}</dd>
   <dt>Kit</dt><dd>${r.kit.length ? `<ul class="kitlist">${r.kit.map(k => `<li>${esc(k.name)}${k.qty ? ` <span class="muted">× ${esc(k.qty)}</span>` : ''}</li>`).join('')}</ul>` : '<span class="muted">Nothing listed</span>'}</dd></dl>
   ${hz.length ? `<div class="chips"><span class="kicker danger">Hazcards</span>${hz.map(h => `<span class="chip hz">${esc(h.code)}</span>`).join('')}</div>` : ''}
-  ${cl.length ? `<div class="note bad">${cl.map(c => `${esc(c.item.name)}: ${c.have} in stock, ${c.need} needed${c.used ? ` + ${c.used} booked by others at this time` : ''}`).join('<br>')}</div>` : ''}
+  ${r.status === 'cancelled' ? '' : issuesBox(r)}
   ${flagNote(r)}
   ${linkNote(r)}
   ${r.status === 'submitted' ? `<div class="note late-w"><strong>Late request — waiting for your approval.</strong> Sent ${esc(new Date(r.createdAt || r.updatedAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}${r.offer ? ` · offered: ${esc(r.offer)}` : ''}
@@ -116,6 +116,27 @@ export function overview(id) {
   ${r.notes ? `<p class="small"><strong>Teacher’s note:</strong> ${esc(r.notes)}</p>` : ''}
   ${r.status === 'cancelled' ? '' : `<div class="row gap"><button class="swatch d0${p === 0 ? ' on' : ''}" data-prep="0" aria-label="Mark not started" aria-pressed="${p === 0}"></button><button class="swatch d1${p === 1 ? ' on' : ''}" data-prep="1" aria-label="Mark in progress" aria-pressed="${p === 1}"></button><button class="swatch d2${p === 2 ? ' on' : ''}" data-prep="2" aria-label="Mark prepared" aria-pressed="${p === 2}"></button>
   <a class="btn pri" style="margin-left:auto" href="#/prep/${esc(r.id)}" target="_blank" data-newtab title="Opens in a new tab">Prep sheet ↗</a></div>`}`;
+}
+
+/** Missing items and equipment we're short of, in one box with "Ask the teacher" and "Sorted" for each.
+ *  Technicians see what they sorted (with Undo); teachers only see what is still open, and no buttons. */
+export function issuesBox(r) {
+  const staff = session.me.role !== 'teacher';
+  const all = kitIssues(db, r), open = all.filter(i => !i.sorted), done = staff ? all.filter(i => i.sorted) : [];
+  if (!open.length && !done.length) return '';
+  const who = s => `sorted${s.by ? ' by ' + esc(s.by) : ''}${s.at ? ' · ' + esc(new Date(s.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : ''}`;
+  return `<div class="note attn${open.length ? '' : ' allok'}">
+    ${open.length ? `<div class="attn-h">${caution(true).replace('class="caution"', 'class="caution big"')}<strong>Needs attention</strong>${staff ? '' : '<span class="muted small">The technicians will sort these out or ask you.</span>'}</div>` : '<div class="attn-h"><strong>All sorted</strong></div>'}
+    ${open.map(i => `<div class="issue"><span>${esc(i.text)}${i.others && i.others.length ? ` <span class="muted">(${i.others.map(o => esc(o.r.teacher + ' · ' + o.r.room)).join(', ')})</span>` : ''}</span>
+      ${staff ? `<span class="row gap no-print"><button class="btn small" data-act="query" data-q="${esc(i.ask)}">Ask the teacher</button><button class="btn small ok-outline" data-sort="${esc(i.key)}" data-qty="${esc(i.qty)}">Sorted</button></span>` : ''}</div>`).join('')}
+    ${done.map(i => `<div class="issue sorted"><span>✓ ${esc(i.text)} <span class="muted small">· ${who(i.sorted)}</span></span><button class="linkbtn no-print" data-unsort="${esc(i.key)}">Undo</button></div>`).join('')}</div>`;
+}
+
+/** "Sorted" / "Undo" on the issues box. `save(patch, message)` stores the change on the request. */
+export function wireIssues(root, r, save) {
+  root.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => save({ resolved: (r.resolved || []).filter(x => x.key !== b.dataset.sort)
+    .concat([{ key: b.dataset.sort, qty: Number(b.dataset.qty) || 0, by: session.me.name, at: new Date().toISOString() }]) }, 'Marked as sorted'));
+  root.querySelectorAll('[data-unsort]').forEach(b => b.onclick = () => save({ resolved: (r.resolved || []).filter(x => x.key !== b.dataset.unsort) }, 'Flag put back'));
 }
 
 /** The same order booked for other lessons: other sections, or the same class carrying on over more lessons. */
@@ -147,11 +168,12 @@ export function wire(root, el, id = st.sel) {
   root.querySelectorAll('[data-newtab]').forEach(a => a.onclick = e => { e.preventDefault(); openTab(a.getAttribute('href')); });
   root.querySelectorAll('[data-prep]').forEach(b => b.onclick = () => { const k = Number(b.dataset.prep);
     done({ prep: k, status: k === 2 ? 'ready' : k === 1 ? 'in_progress' : (r.status === 'submitted' ? 'submitted' : 'accepted') }, ['Not started', 'In prep', 'Ready'][k]); });
+  wireIssues(root, r, done);
   root.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
     const a = b.dataset.act;
     if (a === 'accept') done({ status: 'accepted', late: r.late, offer: '' }, 'Approved');
     if (a === 'seen') done({ flag: '' }, r.status === 'cancelled' ? 'Removed from the board' : 'Marked as seen');
-    if (a === 'query') { const v = await promptBox('Ask the teacher a question', [{ name: 'query', label: 'e.g. “Only 6 burettes free in Lab 2. Run 6 groups, or move to Lab 3?”', value: r.query || '' }], 'Send query'); if (v && v.query) done({ query: v.query, reply: '' }, 'Query sent'); }
+    if (a === 'query') { const v = await promptBox('Ask the teacher a question', [{ name: 'query', label: 'e.g. “Only 6 burettes free in Lab 2. Run 6 groups, or move to Lab 3?”', value: b.dataset.q || r.query || '' }], 'Send query'); if (v && v.query) done({ query: v.query, reply: '' }, 'Query sent'); }
     if (a === 'reject') { const v = await promptBox('Reject this request?', [{ name: 'techNotes', label: 'Reason for the teacher' }], 'Reject'); if (v) done({ status: 'rejected', techNotes: v.techNotes }, 'Rejected'); }
     if (a === 'offer') { const v = await promptBox('Offer another day or time', [{ name: 'offer', label: 'What can you do? e.g. “Thu 26 Nov 14:00 in S4.05”' }], 'Send to teacher'); if (v && v.offer) done({ offer: v.offer }, 'Offer sent'); }
   });

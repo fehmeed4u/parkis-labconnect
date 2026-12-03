@@ -399,7 +399,10 @@ button.stat.on { border-color: var(--pri); background: var(--pri-soft); }
 .js { opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jteach { font-style: italic; }
 .jr { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 500; }
-.jr i { font-style: normal; font-weight: 800; background: #fff; color: var(--red); border-radius: 50%; width: 14px; height: 14px; display: inline-grid; place-items: center; font-size: 10px; flex: none; }
+.caution { font-style: normal; display: inline-block; flex: none; vertical-align: -2px; filter: drop-shadow(0 0 1px rgba(0,0,0,.65)); }
+.caution b { display: grid; place-items: end center; width: 17px; height: 15px; padding-bottom: 1px; background: #ffcc1f; color: #1a1a1a; clip-path: polygon(50% 0, 100% 100%, 0 100%); font: 800 10px/1 system-ui, sans-serif; }
+.caution.big b { width: 22px; height: 19px; font-size: 13px; }
+.todayrow .caution, .kcard .caution { margin-left: auto; }
 .todayrow { display: flex; gap: 8px; align-items: center; text-align: left; border: 0; background: var(--tl); color: var(--tl-ink); border-radius: 5px; padding: 6px 8px; cursor: pointer; min-height: 36px; font-family: inherit; }
 .todayrow > span { display: flex; flex-direction: column; }
 .kcols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-items: start; }
@@ -739,3 +742,21 @@ button.opt:hover { border-color: var(--pri); background: var(--pri-soft); }
 .xcard[open] > summary .h2::before { transform: rotate(90deg); }
 .xcard[open] .xhint { display: none; }
 .xcard:not([open]) { gap: 0; }
+
+/* "Needs attention": missing items and short equipment, each with Ask the teacher / Sorted (prep sheet and week board) */
+.note.attn { background: var(--red-bg); border-color: var(--red-line); color: var(--red-ink); display: flex; flex-direction: column; gap: 6px; }
+.note.attn.allok { background: var(--green-soft); border-color: transparent; color: var(--green-ink); }
+.attn-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.issue { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--red-line); }
+.note.attn.allok .issue { border-top-color: rgba(0,0,0,.08); }
+.issue.sorted { color: var(--green-ink); }
+.btn.ok-outline { color: var(--green-ink); border-color: var(--green); background: var(--surface); }
+
+/* inventory: rooms by building, add a room, the chemical's safety section */
+.tbl tr.bld th { text-align: left; font-size: 11.5px; color: var(--muted); padding-top: 10px; background: none; }
+.roomlist .bldk { display: block; margin: 8px 0 2px; }
+.addroom summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.addroom .grid2 { margin: 8px 0; }
+.safety-set { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.safety-set legend { padding: 0 4px; margin: 0; }
+.safety-set[hidden] { display: none; }
